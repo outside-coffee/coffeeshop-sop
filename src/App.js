@@ -21,6 +21,7 @@ import Finance from './pages/Finance'
 import Catalogue from './pages/Catalogue'
 import Objectifs from './pages/Objectifs'
 import ImportSales from './pages/ImportSales'
+import Caisse from './pages/Caisse'
 import { Spinner } from './components/UI'
 
 export function EmployeeImport() {
@@ -58,6 +59,7 @@ function ProtectedLayout() {
           <Route path="/shift-matin" element={<ChecklistPage type="shift_end_morning" />} />
           <Route path="/fermeture" element={<ChecklistPage type="closing" />} />
           <Route path="/rapport" element={<ShiftReport />} />
+          <Route path="/caisse-test" element={<RequireRole minRole="barista"><Caisse /></RequireRole>} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/recettes" element={<Recipes />} />
           <Route path="/standards" element={<Standards />} />
