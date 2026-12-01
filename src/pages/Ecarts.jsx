@@ -281,7 +281,7 @@ tr:nth-child(even) td{background:#fafafa}
         {intervalle&&loaded&&(
           <div style={{background:'#E6F1FB',border:'1.5px solid #378ADD',borderRadius:'var(--radius-lg)',padding:'0.75rem 1rem',marginBottom:'1rem',fontSize:'0.78rem',color:'#185FA5'}}>
             Période demandée : <strong>{intervalle.requestedFrom} → {intervalle.requestedTo}</strong><br/>
-            Inventaires utilisés pour le calcul : <strong>{intervalle.from} → {intervalle.to}</strong>.
+            Flux inclus du premier au dernier jour. Inventaires utilisés pour le calcul : <strong>{intervalle.from} → {intervalle.to}</strong>.
           </div>
         )}
 
