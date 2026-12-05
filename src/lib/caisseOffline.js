@@ -1,3 +1,7 @@
+import outsideLogo from '../assets/outside-logo.png'
+import outsideSymbol from '../assets/outside-symbol.png'
+import outsideSignature from '../assets/outside-signature.png'
+
 export const OFFLINE_ACCESS = 'outside-caisse-access-v1'
 export const CATALOGUE_CACHE = 'outside-caisse-catalogue-v1'
 
@@ -13,7 +17,7 @@ export async function prepareOffline() {
   if (!('serviceWorker' in navigator)) throw new Error('Navigateur incompatible')
   await navigator.serviceWorker.register('/caisse-sw.js')
   const registration = await navigator.serviceWorker.ready
-  const urls = performance.getEntriesByType('resource').map(entry => entry.name)
+  const urls = [...new Set([...performance.getEntriesByType('resource').map(entry => entry.name), ...[outsideLogo, outsideSymbol, outsideSignature].map(path => new URL(path, window.location.origin).href)])]
     .filter(url => new URL(url).origin === window.location.origin && new URL(url).pathname.startsWith('/static/'))
   if (!urls.some(url => new URL(url).pathname.endsWith('.js'))) throw new Error('Fichiers indisponibles')
   await new Promise((resolve, reject) => {

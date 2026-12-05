@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import outsideSignature from '../assets/outside-signature.png'
 import { supabase } from '../lib/supabase'
 import { normalizePhone, loyaltySummary } from '../lib/loyalty'
 
@@ -71,7 +72,7 @@ export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
       <label className="loyalty-check"><input type="checkbox" checked={form.marketing} onChange={e=>setForm({...form,marketing:e.target.checked})}/>Le client accepte les communications commerciales (facultatif).</label>
       <button className="btn" disabled={busy || !online}>Enregistrer le client</button><button type="button" className="btn" onClick={()=>setForm(null)}>Annuler</button></form>}
     {!form && customers.map(client=><button key={client.id} className="pos-order-card pos-ticket-button" disabled={!online || busy} onClick={()=>open(client)}><strong>{client.name}</strong><span>+{client.phone}</span></button>)}
-    {customer && !form && <section aria-label="Fiche client"><div className="loyalty-card"><small>OUTSIDE · YOUR EVERYDAY ESCAPE</small><h3>{customer.name}</h3><strong>{!historyLoaded?'Indisponible ·':summary.points} points de test</strong><p>{customer.card_code}</p><small>Carte interne · points sans valeur monétaire</small></div>
+    {customer && !form && <section aria-label="Fiche client"><div className="loyalty-card"><img className="loyalty-brand-logo" src={outsideSignature} alt="Outside · Your everyday escape"/><h3>{customer.name}</h3><strong>{!historyLoaded?'Indisponible ·':summary.points} points de test</strong><p>{customer.card_code}</p><small>Carte interne · points sans valeur monétaire</small></div>
       <p>{historyLoaded ? `${summary.visits} tickets de test · ${money(summary.total)} · ` : 'Historique non confirmé · '}inscrit le {new Date(customer.joined_at).toLocaleDateString('fr-TN')}</p>
       <div className="pos-ticket-actions"><button className="btn" disabled={!online || busy} onClick={()=>onSelect(customer)}>Rattacher à la commande</button><button className="btn" disabled={!online || busy} onClick={()=>open(customer)}>Actualiser les points</button><button className="btn" disabled={!online || busy} onClick={()=>setForm({id:customer.id,name:customer.name,phone:customer.phone,marketing:customer.marketing_opt_in})}>Modifier la fiche</button></div>
       <p className="pos-notice">{refreshKey > 0 ? 'Après synchronisation d’un ticket, actualisez les points.' : 'Historique des tickets synchronisés.'}</p>
