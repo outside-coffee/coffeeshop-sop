@@ -34,17 +34,24 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } })
     const { data: callerProfile, error: profileError } = await admin
-      .from('profiles').select('role').eq('id', caller.id).single()
-    if (profileError || callerProfile?.role !== 'admin') return json({ error: 'Accès administrateur requis' }, 403)
+      .from('profiles').select('role,actif').eq('id', caller.id).single()
+    if (profileError || (callerProfile?.role !== 'admin' || callerProfile.actif !== true)) return json({ error: 'Accès administrateur requis' }, 403)
 
     const body = await req.json()
     const action = body?.action
 
-    if (action === 'create') {
-      const name = String(body?.name || '').trim()
-      const role = String(body?.role || '')
+    if (action === 'create' || action === 'create-caisse') {
+      const shift = action === 'create-caisse' ? String(body?.shift || '') : null
+      if (action === 'create-caisse' && !['matin','soir'].includes(shift!)) return json({error:'Caisse invalide'},400)
+      const name = shift ? `Caisse ${shift}` : String(body?.name || '').trim()
+      const role = shift ? 'cashier' : String(body?.role || '')
+      if (shift) {
+        const {data:existing,error:lookupError} = await admin.from('profiles').select('id').eq('caisse_shift',shift).maybeSingle()
+        if (lookupError) return json({error:'Vérification du compte impossible'},500)
+        if (existing) return json({error:'Ce compte caisse existe déjà. Modifiez son PIN.'},409)
+      }
       const pin = body?.pin
-      if (!name || !['admin', 'manager', 'barista'].includes(role) || !validPin(pin)) {
+      if (!name || !['admin', 'manager', 'barista', ...(shift ? ['cashier'] : [])].includes(role) || !validPin(pin)) {
         return json({ error: 'Nom, rôle ou PIN invalide' }, 400)
       }
 
@@ -77,7 +84,8 @@ Deno.serve(async (req) => {
         role,
         avatar_color: colors[Math.floor(Math.random() * colors.length)],
         fake_email: email,
-        pin_code: pin,
+        pin_code: role === 'cashier' ? null : pin,
+        caisse_shift: shift,
         actif: true,
       })
       if (insertError) {
@@ -96,7 +104,9 @@ Deno.serve(async (req) => {
       const password = `PIN_${pin}_${userId.slice(0, 8)}`
       const { error: authError } = await admin.auth.admin.updateUserById(userId, { password })
       if (authError) return json({ error: authError.message }, 400)
-      const { error: updateError } = await admin.from('profiles').update({ pin_code: pin }).eq('id', userId)
+      const {data:target,error:targetError} = await admin.from('profiles').select('role').eq('id',userId).single()
+      if (targetError) return json({error:'Compte introuvable'},400)
+      const { error: updateError } = await admin.from('profiles').update({ pin_code: target.role==='cashier' ? null : pin }).eq('id', userId)
       if (updateError) return json({ error: updateError.message }, 400)
       return json({ success: true })
     }

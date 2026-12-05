@@ -23,7 +23,7 @@ test('la caisse redirige un visiteur vers sa connexion dédiée sans navigation 
  expect(container.querySelector('output').textContent).toBe('/caisse/connexion')
  expect(container.textContent).not.toContain('Navigation SOP')
 })
-test.each(['admin','manager','barista'])('la caisse autonome est accessible au profil actif %s',role=>{
+test.each(['admin','manager','barista','cashier'])('la caisse autonome est accessible au profil actif %s',role=>{
  render({user:{id:'staff'},profile:{name:'Test',role,actif:true},loading:false})
  expect(container.textContent).toContain('Catalogue de caisse')
  expect(container.textContent).not.toContain('Navigation SOP')
@@ -41,4 +41,10 @@ test('ancien lien redirigé sans navigation SOP et déconnexion disponible dans 
  expect(container.textContent).not.toContain('Navigation SOP')
  await act(async()=>[...container.querySelectorAll('button')].find(el=>el.textContent==='Se déconnecter').click())
  expect(signOut).toHaveBeenCalledTimes(1)
+})
+
+test('un compte caisse envoyé vers le SOP revient à la caisse',()=>{
+ render({user:{id:'staff'},profile:{name:'Caisse matin',role:'cashier',actif:true},loading:false},'/')
+ expect(container.querySelector('output').textContent).toBe('/caisse')
+ expect(container.textContent).not.toContain('Navigation SOP')
 })

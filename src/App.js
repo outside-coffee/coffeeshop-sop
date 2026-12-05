@@ -41,7 +41,7 @@ export function EmployeeImport() {
 }
 
 function ProtectedLayout() {
-  const { user, loading } = useAuth()
+  const { user, profile, loading } = useAuth()
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--cream)' }}>
@@ -50,6 +50,7 @@ function ProtectedLayout() {
   )
 
   if (!user) return <Navigate to="/login" replace />
+  if (profile?.role === 'cashier') return <Navigate to="/caisse" replace />
 
   return (
     <div className="app-layout">
@@ -90,7 +91,7 @@ function RequireRole({ minRole, children }) {
 }
 
 export function AppRoutes() {
-  const { user, loading } = useAuth()
+  const { user, profile, loading } = useAuth()
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--cream)' }}>

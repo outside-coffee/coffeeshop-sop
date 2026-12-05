@@ -46,7 +46,7 @@ export default function Team() {
   useEffect(() => { fetchMembers() }, [])
 
   async function fetchMembers() {
-    const { data } = await supabase.from('profiles').select('*').order('nom').order('prenom')
+    const { data } = await supabase.from('profiles').select('*').neq('role','cashier').order('nom').order('prenom')
     setMembers(data || [])
     setLoading(false)
   }
