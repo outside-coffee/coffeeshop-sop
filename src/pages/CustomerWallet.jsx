@@ -32,7 +32,7 @@ export default function CustomerWallet() {
     finally {setBusy(false)}
   }
   return <main className="customer-wallet"><div className="customer-wallet-inner">
-    <img className="customer-wallet-brand" src={signature} alt="Outside · Your everyday escape"/>
+    <img className="customer-wallet-brand" width="500" height="500" src={signature} alt="Outside · Your everyday escape"/>
     <h1>Ma carte fidélité</h1><p>Votre pause Outside, vos points.</p>
     {error && <p role="alert">{error}</p>}
     {!card && !busy && <p>Demandez votre lien personnel à l’équipe Outside. Un ancien lien peut avoir été remplacé.</p>}
