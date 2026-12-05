@@ -2,6 +2,8 @@ import { useEffect, useState, useRef } from 'react'
 import { Coffee, Search, ShoppingBag, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2, Edit2 } from 'lucide-react'
 import './Caisse.css'
 import PrintTicket from './PrintTicket'
+import PromoSelector from './PromoSelector'
+import {usableCode,validatePromoCode} from '../lib/promoCodes'
 import { promotionTotals, promotionLabel } from '../lib/caissePromotions'
 import outsideLogo from '../assets/outside-logo.png'
 import outsideSymbol from '../assets/outside-symbol.png'
@@ -136,7 +138,9 @@ export function CaisseView({ products, rankingNotice, offlineStatus, operator })
   const [note, setNote] = useState(saved.note || '')
   const [promo, setPromo] = useState(saved.promo || null)
   const [promoOpen, setPromoOpen] = useState(false)
-  const [promoDraft, setPromoDraft] = useState({type:'percent',value:'',scope:'all',label:''})
+  const [checkingPromo,setCheckingPromo] = useState(false)
+  const paymentEpoch=useRef(0)
+  const checkoutLock=useRef(false)
   const [promoError, setPromoError] = useState('')
   const [paper, setPaper] = useState(()=>readLocal('outside-caisse-paper-v1',80))
   const [payment, setPayment] = useState('Espèces')
@@ -161,7 +165,8 @@ export function CaisseView({ products, rankingNotice, offlineStatus, operator })
   const {subtotal,discount,total,valid:validPromo} = promotionTotals(cart,promo)
   const validCash = /^\d+(?:[.,]\d{1,3})?$/.test(received.trim())
   const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
-  const canPay = cart.length > 0 && validPromo && (payment === 'Carte' || (validCash && cash >= total))
+  const validCode = !promo || usableCode(promo)
+  const canPay = cart.length > 0 && validPromo && validCode && (payment === 'Carte' || (validCash && cash >= total))
   const visible = products.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
 
   useEffect(() => {
@@ -216,8 +221,15 @@ export function CaisseView({ products, rankingNotice, offlineStatus, operator })
     setNextNumber(value => value + 1)
     return nextNumber
   }
-  function checkout() {
-    if (!canPay) return
+  async function checkout() {
+    if (!canPay || checkoutLock.current) return
+    checkoutLock.current=true
+    const epoch=paymentEpoch.current
+    setCheckingPromo(true);setPromoError('')
+    try { if(promo) await validatePromoCode(promo,online) }
+    catch(error) {if(mounted.current && epoch===paymentEpoch.current){setPromoError(error.message);setCheckingPromo(false);checkoutLock.current=false}return}
+    if(!mounted.current || epoch!==paymentEpoch.current)return
+    setCheckingPromo(false)
     const original = history.find(ticket => ticket.number === editingNumber)
     const ticket = { loyaltyId: original?.loyaltyId || (customerId ? crypto.randomUUID() : null), customerId, pointsStep, occurredAt: original?.occurredAt || new Date().toISOString(), number: editingNumber ?? numberOrder(), items: cart, total, subtotal, discount, promo, operator:original?.operator || operator || 'Caisse Outside', service, note, payment,
       change: payment === 'Espèces' ? cash - total : 0,
@@ -248,11 +260,13 @@ export function CaisseView({ products, rankingNotice, offlineStatus, operator })
     if (editingNumber === ticket.number) clearOrder()
     setReceipt(null)
   }
-  function applyPromotion() {
-    if (!promotionTotals(cart,promoDraft).valid) {setPromoError('Indiquez une remise valide, sans dépasser le montant des produits concernés.');return}
-    setPromo({...promoDraft});setPromoError('');setPromoOpen(false)
+  function applyPromotion(code) {
+    if(!usableCode(code) || !promotionTotals(cart,code).valid)return
+    setPromo({...code});setPromoError('');setPromoOpen(false)
   }
+  function closePayment() {paymentEpoch.current+=1;checkoutLock.current=false;setPayOpen(false);setCheckingPromo(false)}
   function openPayment() {
+    paymentEpoch.current+=1;checkoutLock.current=false;setCheckingPromo(false);setPromoError('')
     setReceived('')
     setPayment('Espèces')
     setPayOpen(true)
@@ -291,15 +305,15 @@ export function CaisseView({ products, rankingNotice, offlineStatus, operator })
         {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
         <div className="pos-lines">{cart.map(item=><div className="pos-line" key={item.id}><div><strong>{item.name}</strong><small>{money(item.price)} / unité</small><div className="pos-quantity"><button aria-label={`Retirer un ${item.name}`} onClick={()=>change(item,-1)}><Minus size={16}/></button><span>{item.quantity}</span><button aria-label={`Ajouter un ${item.name}`} onClick={()=>change(item,1)}><Plus size={16}/></button></div></div><strong>{money(item.price*item.quantity)}</strong></div>)}</div>
         {!!cart.length && <><label className="pos-note">Note pour la préparation<input placeholder="Ex. sans sucre, café allongé…" maxLength={200} value={note} onChange={event=>setNote(event.target.value)}/></label><div className="pos-order-actions"><button aria-label="Vider la commande" onClick={()=>{if(window.confirm('Vider cette commande ?')) clearOrder()}}><Trash2 size={16}/></button></div></>}
-        <div className="pos-checkout">{!!cart.length && <div className="pos-promotion"><button className="btn" onClick={()=>{setPromoDraft(promo || {type:'percent',value:'',scope:'all',label:''});setPromoError('');setPromoOpen(true)}}>{promo?'Modifier la promo':'Appliquer une promo'}</button>{promo && <><p>{promotionLabel(promo)}</p><button className="btn" onClick={()=>setPromo(null)}>Retirer la promo</button></>}{!validPromo && <p role="alert">La remise dépasse les produits concernés. Modifiez ou retirez la promo.</p>}</div>}{!!discount && <><p className="pos-price-row"><span>Sous-total</span><span>{money(subtotal)}</span></p><p className="pos-price-row"><span>Remise</span><span>−{money(discount)}</span></p></>}<div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div><button className="pos-pay" disabled={!cart.length || !validPromo} onClick={openPayment}>{editingNumber === null ? 'Encaisser en test' : 'Enregistrer la modification'} <span>{money(total)}</span></button></div>
+        <div className="pos-checkout">{!!cart.length && <div className="pos-promotion"><button className="btn" onClick={()=>{setPromoError('');setPromoOpen(true)}}>{promo?'Changer de code promo':'Choisir un code promo'}</button>{promo && <><p>{promotionLabel(promo)}</p><button className="btn" onClick={()=>setPromo(null)}>Retirer le code promo</button></>}{(!validPromo || !validCode) && <p role="alert">Code expiré, ancienne remise manuelle ou panier non éligible. Retirez-le ou choisissez un code.</p>}{promoError && <p role="alert">{promoError}</p>}</div>}{!!discount && <><p className="pos-price-row"><span>Sous-total</span><span>{money(subtotal)}</span></p><p className="pos-price-row"><span>Remise</span><span>−{money(discount)}</span></p></>}<div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div><button className="pos-pay" disabled={!cart.length || !validPromo || !validCode} onClick={openPayment}>{editingNumber === null ? 'Encaisser en test' : 'Enregistrer la modification'} <span>{money(total)}</span></button></div>
       </aside>
     </div>
     {!!cart.length && <button className="pos-mobile-cart" onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><ShoppingBag size={18}/><span>Voir le panier · {cart.reduce((sum, item) => sum + item.quantity, 0)} articles</span><strong>{money(total)}</strong></button>}
     {scanOpen && online && <CustomerCardScanner onClose={()=>setScanOpen(false)} onSelect={client=>{setCustomerId(client.id);setCustomerName(client.name);setScanOpen(false);setView('Produits')}}/>}
-    {promoOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-promo-title"><button className="pos-close" aria-label="Fermer la promotion" onClick={()=>setPromoOpen(false)}><X/></button><h2 id="pos-promo-title">Promotion</h2><label className="pos-note">Nom de la promo<input maxLength={60} value={promoDraft.label} onChange={e=>setPromoDraft({...promoDraft,label:e.target.value})}/></label><label className="pos-note">Type de remise<select value={promoDraft.type} onChange={e=>setPromoDraft({...promoDraft,type:e.target.value})}><option value="percent">Pourcentage (%)</option><option value="amount">Montant (DT)</option></select></label><label className="pos-note">Valeur de la remise<input inputMode="decimal" value={promoDraft.value} onChange={e=>setPromoDraft({...promoDraft,value:e.target.value})}/></label><label className="pos-note">Produits concernés<select value={promoDraft.scope} onChange={e=>setPromoDraft({...promoDraft,scope:e.target.value})}><option value="all">Tout le ticket</option>{[...new Set(cart.map(item=>item.category))].sort().map(family=><option key={family} value={family}>{family}</option>)}</select></label>{promoError && <p role="alert">{promoError}</p>}<button className="pos-pay" onClick={applyPromotion}>Appliquer la promotion</button></section></div>}
-    {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={()=>setPayOpen(false)}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
+    {promoOpen && <PromoSelector cart={cart} promo={promo} online={online} onApply={applyPromotion} onClose={()=>setPromoOpen(false)}/>}
+    {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={closePayment}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
       {payment==='Espèces' && <><label className="pos-note">Montant reçu (DT)<input autoFocus inputMode="decimal" placeholder="0,000" value={received} onChange={event=>setReceived(event.target.value)}/></label><div className="pos-cash-shortcuts">{[...new Set([total,...[10000,20000,50000].filter(amount=>amount>=total)])].map(amount=><button key={amount} onClick={()=>setReceived((amount/1000).toFixed(3))}>{amount===total?'Exact':money(amount)}</button>)}</div><p role="status">{received && !canPay?'Saisissez un montant valide couvrant le total.':`Monnaie à rendre ${money(Math.max(0,cash-total))}`}</p></>}
-      <button className="pos-pay" disabled={!canPay} onClick={checkout}>{editingNumber === null ? 'Valider le paiement de test' : 'Confirmer la modification'}</button></section></div>}
+      <>{promoError && <p role="alert">{promoError}</p>}<button className="pos-pay" disabled={!canPay || checkingPromo} onClick={checkout}>{checkingPromo?'Vérification du code…':editingNumber === null ? 'Valider le paiement de test' : 'Confirmer la modification'}</button></></section></div>}
     {receipt && <div className="pos-overlay"><section className="pos-dialog pos-receipt" role="dialog" aria-modal="true" aria-labelledby="pos-receipt-title"><button className="pos-close" aria-label="Fermer le ticket" onClick={()=>setReceipt(null)}><X/></button><img className="pos-receipt-logo" src={outsideSymbol} alt="Outside"/><h2 id="pos-receipt-title">Outside · Ticket #{receipt.number}</h2><p>{receipt.customerId ? `${earnedPoints(receipt.total,receipt.pointsStep)} points de test · client rattaché` : 'Sans client fidélité'}</p><p>TEST · {receipt.time} · {receipt.service}</p>{receipt.items.map(item=><div className="pos-receipt-line" key={item.id}><span>{item.quantity} × {item.name}</span><strong>{money(item.price*item.quantity)}</strong></div>)}{receipt.note && <p>{receipt.note}</p>}{!!receipt.discount && <><p className="pos-price-row"><span>Sous-total</span><span>{money(receipt.subtotal)}</span></p><p>{promotionLabel(receipt.promo)}</p><p className="pos-price-row"><span>Remise</span><span>−{money(receipt.discount)}</span></p></>}<div className="pos-total"><span>Total</span><strong>{money(receipt.total)}</strong></div><p>{receipt.payment}{receipt.payment==='Espèces' && ` · Monnaie ${money(receipt.change)}`}</p><p>{receipt.operator || operator}</p><div className="pos-print-controls"><label>Papier<select aria-label="Format papier" value={paper} onChange={e=>{const width=Number(e.target.value);setPaper(width);saveLocal('outside-caisse-paper-v1',width)}}><option value="80">80 mm</option><option value="58">58 mm</option></select></label><button className="btn" onClick={()=>window.print()}>Imprimer le ticket</button></div><div className="pos-ticket-actions"><button className="btn" disabled={cart.length > 0 || editingNumber !== null} onClick={() => editTicket(receipt)}><Edit2 size={16}/>Modifier le ticket</button><button className="btn" onClick={() => deleteTicket(receipt)}><Trash2 size={16}/>Supprimer le ticket</button></div>{(cart.length > 0 || editingNumber !== null) && <p>Terminez ou annulez la commande en cours pour modifier un ticket.</p>}<button className="pos-pay" onClick={()=>setReceipt(null)}>Retour à la caisse</button></section></div>}
     {receipt && <PrintTicket ticket={receipt} paper={paper}/>}
   </div>

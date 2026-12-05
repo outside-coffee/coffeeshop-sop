@@ -20,6 +20,7 @@ import Staff from './pages/Staff'
 import Factures from './pages/Factures'
 import Finance from './pages/Finance'
 import Catalogue from './pages/Catalogue'
+import PromoCodes from './pages/PromoCodes'
 import Objectifs from './pages/Objectifs'
 import ImportSales from './pages/ImportSales'
 import CaisseAccess, { CaisseWorkspace, CaisseOfflineBlocked } from './pages/CaisseWorkspace'
@@ -72,6 +73,7 @@ function ProtectedLayout() {
           <Route path="/staff" element={<RequireRole minRole="manager"><Staff /></RequireRole>} />
           <Route path="/factures" element={<RequireRole minRole="manager"><Factures /></RequireRole>} />
           <Route path="/finance" element={<RequireRole minRole="manager"><Finance /></RequireRole>} />
+          <Route path="/codes-promo" element={<RequireRole minRole="manager"><PromoCodes /></RequireRole>} />
           <Route path="/catalogue" element={<RequireRole minRole="manager"><Catalogue /></RequireRole>} />
           <Route path="/performance" element={<RequireRole minRole="manager"><Performance /></RequireRole>} />
           <Route path="/objectifs" element={<RequireRole minRole="manager"><Objectifs /></RequireRole>} />
