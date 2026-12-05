@@ -1,7 +1,7 @@
 import { useState } from 'react'
+import { Coffee, Search, ShoppingBag, Clock, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2 } from 'lucide-react'
 import './Caisse.css'
 
-// Catalogue de démonstration issu de la carte, à valider avant usage réel.
 const PRODUCTS = [
   { id: 'espresso', name: 'Espresso', category: 'Cafés', price: 3500 },
   { id: 'double', name: 'Double espresso', category: 'Cafés', price: 4500 },
@@ -19,58 +19,104 @@ export default function Caisse() {
   const [category, setCategory] = useState('Tous')
   const [search, setSearch] = useState('')
   const [service, setService] = useState('Sur place')
+  const [note, setNote] = useState('')
   const [payment, setPayment] = useState('Espèces')
   const [received, setReceived] = useState('')
+  const [payOpen, setPayOpen] = useState(false)
+  const [waiting, setWaiting] = useState([])
+  const [history, setHistory] = useState([])
+  const [view, setView] = useState('Produits')
   const [receipt, setReceipt] = useState(null)
+  const [nextNumber, setNextNumber] = useState(1)
+  const [activeNumber, setActiveNumber] = useState(null)
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  const cash = Math.round(Number(received.replace(',', '.')) * 1000)
-  const canPay = cart.length > 0 && (payment !== 'Espèces' || (received.trim() !== '' && Number.isFinite(cash) && cash >= total))
+  const validCash = /^\d+(?:[.,]\d{1,3})?$/.test(received.trim())
+  const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
+  const canPay = cart.length > 0 && (payment === 'Carte' || (validCash && cash >= total))
+  const visible = PRODUCTS.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+  const sold = history.reduce((sum, ticket) => sum + ticket.total, 0)
 
   function change(product, delta) {
-    setReceipt(null)
     setCart(previous => {
       const existing = previous.find(item => item.id === product.id)
       if (!existing) return delta > 0 ? [...previous, { ...product, quantity: 1 }] : previous
       return previous.map(item => item.id === product.id ? { ...item, quantity: item.quantity + delta } : item).filter(item => item.quantity > 0)
     })
   }
-
+  function clearOrder() {
+    setCart([])
+    setNote('')
+    setReceived('')
+    setActiveNumber(null)
+  }
+  function numberOrder() {
+    if (activeNumber !== null) return activeNumber
+    setNextNumber(value => value + 1)
+    return nextNumber
+  }
+  function hold() {
+    if (!cart.length) return
+    const number = numberOrder()
+    setWaiting(previous => [...previous, { number, items: cart, service, note, total }])
+    clearOrder()
+  }
+  function resume(ticket) {
+    if (cart.length) return
+    setCart(ticket.items)
+    setService(ticket.service)
+    setNote(ticket.note)
+    setActiveNumber(ticket.number)
+    setWaiting(previous => previous.filter(order => order.number !== ticket.number))
+    setView('Produits')
+  }
   function checkout() {
     if (!canPay) return
-    setReceipt({ items: cart, total, service, payment, change: payment === 'Espèces' ? cash - total : 0 })
-    setCart([])
-    setReceived('')
+    const ticket = { number: numberOrder(), items: cart, total, service, note, payment,
+      change: payment === 'Espèces' ? cash - total : 0,
+      time: new Date().toLocaleTimeString('fr-TN', { hour: '2-digit', minute: '2-digit' }) }
+    setHistory(previous => [ticket, ...previous])
+    setReceipt(ticket)
+    setPayOpen(false)
+    clearOrder()
   }
-
+  function openPayment() {
+    setReceived('')
+    setPayment('Espèces')
+    setPayOpen(true)
+  }
   return <div className="pos-page">
-    <header><h1>Caisse <span className="pos-test">Test</span></h1><p>Simulation uniquement · Catalogue de démonstration · Aucun paiement réel</p></header>
-    {receipt && <section className="pos-receipt" role="status">
-      <h2>Ticket de test terminé</h2>
-      <p>{receipt.service} · {receipt.payment}</p>
-      {receipt.items.map(item => <div key={item.id}>{item.quantity} × {item.name} — {money(item.price * item.quantity)}</div>)}
-      <p><strong>Total {money(receipt.total)}</strong>{receipt.payment === 'Espèces' && ` · Monnaie ${money(receipt.change)}`}</p>
-      <button className="btn" onClick={() => setReceipt(null)}>Fermer le ticket</button>
-    </section>}
+    <header className="pos-header">
+      <div className="pos-brand"><span className="pos-brand-icon"><Coffee size={24}/></span><div><h1>Outside <span>coffee shop</span></h1><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
+      <div className="pos-session"><strong>{money(sold)}</strong><span>{history.length} ticket{history.length !== 1 ? 's' : ''} de test</span></div>
+    </header>
+    <p className="pos-notice">Simulation · Prix de démonstration · Commandes conservées pendant cette visite uniquement</p>
+    <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'En attente',icon:Clock,count:waiting.length},{name:'Tickets',icon:Receipt,count:history.length}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
     <div className="pos-layout">
-      <section aria-label="Produits">
-        <input className="form-input" aria-label="Rechercher un produit" placeholder="Rechercher un café, un cookie…" value={search} onChange={event => setSearch(event.target.value)} />
-        <div className="pos-categories">{['Tous', 'Cafés', 'Boissons fraîches', 'Cookies'].map(value => <button key={value} aria-pressed={category === value} className={`btn ${category === value ? 'btn-primary' : ''}`} onClick={() => setCategory(value)}>{value}</button>)}</div>
-        <div className="pos-products">{PRODUCTS.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(product => <button className="pos-product" key={product.id} onClick={() => change(product, 1)}><span>{product.name}</span><strong>{money(product.price)}</strong><small>+ Ajouter</small></button>)}</div>
-        {!PRODUCTS.some(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())) && <p>Aucun produit trouvé.</p>}
+      <section className="pos-catalogue" aria-label={view}>
+        {view === 'Produits' && <>
+          <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
+          <div className="pos-categories">{['Tous','Cafés','Boissons fraîches','Cookies'].map(value=><button key={value} aria-pressed={category===value} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
+          <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='Cookies'?'cookie':product.category==='Cafés'?'coffee':'fresh'}`} key={product.id} onClick={()=>change(product,1)}>
+            <div className="pos-product-top"><span>{product.category==='Cookies'?'Cookie':product.category==='Cafés'?'Café':'Boisson'}</span>{quantity ? <b>{quantity}</b> : <Plus size={19}/>}</div>
+            <strong>{product.name}</strong><span className="pos-price">{money(product.price)}</span>
+          </button>})}</div>
+          {!visible.length && <div className="pos-empty">Aucun produit trouvé.</div>}
+        </>}
+        {view==='En attente' && <><h2>Commandes en attente</h2>{!!cart.length && <p className="pos-notice">Mettez la commande courante en attente ou videz-la avant d’en reprendre une autre.</p>}{!waiting.length && <div className="pos-empty"><Clock size={32}/><p>Aucune commande en attente.</p></div>}{waiting.map(ticket=><article className="pos-order-card" key={ticket.number}><div><strong>Commande #{ticket.number}</strong><p>{ticket.service} · {ticket.items.reduce((sum,item)=>sum+item.quantity,0)} articles</p>{ticket.note && <p>{ticket.note}</p>}</div><strong>{money(ticket.total)}</strong><button className="btn btn-primary" disabled={!!cart.length} onClick={()=>resume(ticket)}>Reprendre</button></article>)}</>}
+        {view==='Tickets' && <><h2>Tickets de test</h2>{!history.length && <div className="pos-empty"><Receipt size={32}/><p>Les tickets validés apparaîtront ici.</p></div>}{history.map(ticket=><button className="pos-order-card pos-ticket-button" key={ticket.number} onClick={()=>setReceipt(ticket)}><span><strong>Ticket #{ticket.number}</strong><small>{ticket.time} · {ticket.service} · {ticket.payment}</small></span><strong>{money(ticket.total)}</strong><Receipt size={20}/></button>)}</>}
       </section>
-      <section className="pos-cart" aria-label="Panier">
-        <h2>Commande</h2>
-        <label>Service<select className="form-input" value={service} onChange={event => setService(event.target.value)}><option>Sur place</option><option>À emporter</option></select></label>
-        {!cart.length && <p className="pos-empty">Touchez un produit pour commencer.</p>}
-        {cart.map(item => <div className="pos-line" key={item.id}><div><strong>{item.name}</strong><div>{money(item.price * item.quantity)}</div></div><div className="pos-quantity"><button aria-label={`Retirer un ${item.name}`} onClick={() => change(item, -1)}>−</button><span>{item.quantity}</span><button aria-label={`Ajouter un ${item.name}`} onClick={() => change(item, 1)}>+</button></div></div>)}
-        {!!cart.length && <button className="btn" onClick={() => { if (window.confirm('Vider cette commande de test ?')) { setCart([]); setReceived('') } }}>Vider le panier</button>}
-        <div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div>
-        <label>Paiement<select className="form-input" value={payment} onChange={event => setPayment(event.target.value)}><option>Espèces</option><option>Carte (simulation)</option></select></label>
-        {payment === 'Espèces' && <label>Montant reçu (DT)<input className="form-input" inputMode="decimal" placeholder="0,000" value={received} onChange={event => setReceived(event.target.value)} /></label>}
-        {payment === 'Espèces' && cart.length > 0 && received !== '' && <p>{Number.isFinite(cash) && cash >= total ? `Monnaie à rendre ${money(cash - total)}` : 'Le montant reçu doit couvrir le total.'}</p>}
-        <button className="btn btn-primary pos-pay" disabled={!canPay} onClick={checkout}>Valider le ticket de test</button>
-        <small>Les tickets disparaissent en quittant cette page.</small>
-      </section>
+      <aside className="pos-cart" aria-label="Panier">
+        <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>{activeNumber ? `Commande #${activeNumber}`:'Nouvelle commande'}</h2></div><ShoppingBag size={24}/></div>
+        <div className="pos-service">{['Sur place','À emporter'].map(value=><button key={value} aria-pressed={service===value} className={service===value?'active':''} onClick={()=>setService(value)}>{value}</button>)}</div>
+        {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
+        <div className="pos-lines">{cart.map(item=><div className="pos-line" key={item.id}><div><strong>{item.name}</strong><small>{money(item.price)} / unité</small><div className="pos-quantity"><button aria-label={`Retirer un ${item.name}`} onClick={()=>change(item,-1)}><Minus size={16}/></button><span>{item.quantity}</span><button aria-label={`Ajouter un ${item.name}`} onClick={()=>change(item,1)}><Plus size={16}/></button></div></div><strong>{money(item.price*item.quantity)}</strong></div>)}</div>
+        {!!cart.length && <><label className="pos-note">Note pour la préparation<input placeholder="Ex. sans sucre, café allongé…" maxLength={200} value={note} onChange={event=>setNote(event.target.value)}/></label><div className="pos-order-actions"><button onClick={hold}><Clock size={16}/>Mettre en attente</button><button aria-label="Vider la commande" onClick={()=>{if(window.confirm('Vider cette commande ?')) clearOrder()}}><Trash2 size={16}/></button></div></>}
+        <div className="pos-checkout"><div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div><button className="pos-pay" disabled={!cart.length} onClick={openPayment}>Encaisser en test <span>{money(total)}</span></button></div>
+      </aside>
     </div>
+    {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={()=>setPayOpen(false)}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
+      {payment==='Espèces' && <><label className="pos-note">Montant reçu (DT)<input autoFocus inputMode="decimal" placeholder="0,000" value={received} onChange={event=>setReceived(event.target.value)}/></label><div className="pos-cash-shortcuts">{[...new Set([total,...[10000,20000,50000].filter(amount=>amount>=total)])].map(amount=><button key={amount} onClick={()=>setReceived((amount/1000).toFixed(3))}>{amount===total?'Exact':money(amount)}</button>)}</div><p role="status">{received && !canPay?'Saisissez un montant valide couvrant le total.':`Monnaie à rendre ${money(Math.max(0,cash-total))}`}</p></>}
+      <button className="pos-pay" disabled={!canPay} onClick={checkout}>Valider le paiement de test</button></section></div>}
+    {receipt && <div className="pos-overlay"><section className="pos-dialog pos-receipt" role="dialog" aria-modal="true" aria-labelledby="pos-receipt-title"><button className="pos-close" aria-label="Fermer le ticket" onClick={()=>setReceipt(null)}><X/></button><Coffee size={30}/><h2 id="pos-receipt-title">Outside · Ticket #{receipt.number}</h2><p>TEST · {receipt.time} · {receipt.service}</p>{receipt.items.map(item=><div className="pos-receipt-line" key={item.id}><span>{item.quantity} × {item.name}</span><strong>{money(item.price*item.quantity)}</strong></div>)}{receipt.note && <p>{receipt.note}</p>}<div className="pos-total"><span>Total</span><strong>{money(receipt.total)}</strong></div><p>{receipt.payment}{receipt.payment==='Espèces' && ` · Monnaie ${money(receipt.change)}`}</p><button className="pos-pay" onClick={()=>setReceipt(null)}>Retour à la caisse</button></section></div>}
   </div>
 }
