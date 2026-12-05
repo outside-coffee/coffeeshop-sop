@@ -7,6 +7,7 @@ jest.mock('../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
 global.IS_REACT_ACT_ENVIRONMENT = true
 let container, root, query
 beforeEach(() => {
+  localStorage.clear()
   container = document.createElement('div')
   root = createRoot(container)
   query = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), order: jest.fn().mockReturnThis(), range: jest.fn() }
@@ -43,4 +44,15 @@ test('des id numériques vides ne confondent pas deux produits de codes distinct
   expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Kinder')
   expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Choco Bomb')
   expect(query.order).toHaveBeenCalledWith('id_produit')
+})
+
+
+test('la caisse recharge le catalogue enregistré sans réseau', async () => {
+  localStorage.setItem('outside-caisse-catalogue-v1', JSON.stringify({ products: [{id:'LATTE',name:'Latte local',category:'CAFES',price:5000}],savedAt:'2026-12-05T08:00:00Z' }))
+  Object.defineProperty(navigator, 'onLine', { configurable:true, value:false })
+  try {
+    await act(async () => root.render(<Caisse />))
+    expect(container.textContent).toContain('Latte local')
+    expect(container.textContent).toContain('Hors connexion')
+  } finally { Object.defineProperty(navigator, 'onLine', { configurable:true, value:true }) }
 })

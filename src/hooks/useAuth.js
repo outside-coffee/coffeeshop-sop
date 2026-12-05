@@ -66,6 +66,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signOut() {
+    localStorage.removeItem('outside-caisse-access-v1')
     await supabase.auth.signOut()
   }
 

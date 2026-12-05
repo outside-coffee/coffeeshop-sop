@@ -13,6 +13,7 @@ const products = [
 global.IS_REACT_ACT_ENVIRONMENT = true
 let container, root
 beforeEach(() => {
+  localStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -22,18 +23,14 @@ afterEach(() => { act(() => root.unmount()); container.remove() })
 const button = text => [...container.querySelectorAll('button')].find(element => element.textContent.includes(text))
 const click = element => act(() => element.click())
 
-test('la reprise conserve les articles et évite de remplacer une commande courante', () => {
+test('les commandes en attente sont retirées et le panier est restauré après réouverture', () => {
   click(button('Double espresso'))
-  click(button('Mettre en attente'))
-  click(button('Espresso'))
-  click(button('En attente'))
-  expect(button('Reprendre').disabled).toBe(true)
-  click(button('Produits'))
-  click(container.querySelector('[aria-label="Retirer un Espresso"]'))
-  click(button('En attente'))
-  click(button('Reprendre'))
+  expect(button('En attente')).toBeUndefined()
+  expect(button('Mettre en attente')).toBeUndefined()
+  act(() => root.unmount())
+  root = createRoot(container)
+  act(() => root.render(<CaisseView products={products} />))
   expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Double espresso')
-  expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Commande #1')
 })
 
 test('le paiement exact crée un seul ticket avec le bon total et vide le panier', () => {

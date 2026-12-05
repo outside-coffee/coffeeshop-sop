@@ -1,3 +1,4 @@
+import { readLocal, OFFLINE_ACCESS } from './lib/caisseOffline'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './index.css'
 import { AuthProvider, useAuth, hasRole } from './hooks/useAuth'
@@ -108,6 +109,7 @@ function AppRoutes() {
 }
 
 export default function App() {
+  if (!navigator.onLine && window.location.pathname === '/caisse-test' && readLocal(OFFLINE_ACCESS, null)?.id) return <Caisse />
   return (
     <AuthProvider>
       <BrowserRouter>
