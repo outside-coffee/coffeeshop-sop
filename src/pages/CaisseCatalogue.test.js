@@ -1,0 +1,30 @@
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import Caisse from './Caisse'
+import { supabase } from '../lib/supabase'
+
+jest.mock('../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
+global.IS_REACT_ACT_ENVIRONMENT = true
+let container, root, query
+beforeEach(() => {
+  container = document.createElement('div')
+  root = createRoot(container)
+  query = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), order: jest.fn().mockReturnThis(), range: jest.fn() }
+  supabase.from.mockReturnValue(query)
+})
+afterEach(() => act(() => root.unmount()))
+test('charge les noms, prix et familles du catalogue actif', async () => {
+  query.range.mockResolvedValue({ data: [{ id: 8, nom_produit: 'Combo Outside', famille: 'OUTSIDE COMBO', prix: '12.5' }] })
+  await act(async () => root.render(<Caisse />))
+  expect(query.eq).toHaveBeenCalledWith('actif', true)
+  expect(container.textContent).toContain('Combo Outside')
+  expect(container.textContent).toContain('12,500')
+  expect(container.textContent).toContain('OUTSIDE COMBO')
+})
+test('propose de réessayer après une erreur et recharge le catalogue', async () => {
+  query.range.mockResolvedValueOnce({ error: new Error('network') }).mockResolvedValueOnce({ data: [] })
+  await act(async () => root.render(<Caisse />))
+  expect(container.querySelector('[role="alert"]')).not.toBeNull()
+  await act(async () => container.querySelector('button').click())
+  expect(container.textContent).toContain('Aucun produit actif')
+})
