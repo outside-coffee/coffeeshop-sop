@@ -25,3 +25,16 @@ test('un lien invalide ne montre aucun solde ni bouton de téléchargement',asyn
  expect(container.querySelector('[role=alert]').textContent).toContain('Carte introuvable')
  expect(container.querySelector('.customer-wallet-card')).toBeNull()
 })
+
+test('la navigation ouvre le QR et les informations sans inventer de récompense',async()=>{
+ walletRequest.mockResolvedValue(card)
+ await act(async()=>root.render(<CustomerWallet/>))
+ const button=text=>[...container.querySelectorAll('button')].find(element=>element.textContent.includes(text))
+ act(()=>button('Présenter ma carte').click())
+ expect(container.querySelector('[aria-label="Mon QR code"]')).not.toBeNull()
+ expect(container.querySelector('img.customer-wallet-qr').alt).toContain('OUT-123')
+ act(()=>button('Infos').click())
+ expect(container.querySelector('[aria-label="Informations fidélité"]').textContent).toContain('Aucun avantage ni palier')
+ act(()=>container.querySelector('.wallet-bottom-nav button').click())
+ expect(container.textContent).toContain('12 points de test')
+})
