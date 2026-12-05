@@ -9,7 +9,8 @@
     "react-router-dom": "^6.21.0",
     "react-scripts": "5.0.1",
     "date-fns": "^3.0.0",
-    "lucide-react": "^0.303.0"
+    "lucide-react": "^0.303.0",
+    "qrcode-generator": "2.0.4"
   },
   "scripts": {
     "start": "react-scripts start",

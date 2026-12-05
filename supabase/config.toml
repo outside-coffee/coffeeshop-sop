@@ -2,3 +2,7 @@ project_id = "ccyvqumryvthqwgmesxd"
 
 [functions.manage-team-user]
 verify_jwt = true
+
+# Authenticates with the unguessable customer token, never the public card code.
+[functions.customer-wallet]
+verify_jwt = false

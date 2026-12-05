@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import { newWalletLink, qrImage } from '../lib/customerWallet'
+import './CustomerWallet.css'
 import outsideSignature from '../assets/outside-signature.png'
 import { supabase } from '../lib/supabase'
 import { normalizePhone, loyaltySummary } from '../lib/loyalty'
 
 const money = value => `${(value/1000).toFixed(3)} DT`
 export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
+  const [walletLink,setWalletLink] = useState('')
   const [query,setQuery] = useState('')
   const [customers,setCustomers] = useState([])
   const [customer,setCustomer] = useState(null)
@@ -32,7 +35,7 @@ export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
     finally { setBusy(false) }
   }
   async function open(client) {
-    setBusy(true); setMessage(''); setCustomer(client); setTickets([]); setForm(null); setHistoryLoaded(false)
+    setBusy(true); setMessage(''); setCustomer(client); setWalletLink(''); setTickets([]); setForm(null); setHistoryLoaded(false)
     try {
       const rows = []
       for(let offset=0;;offset+=500) {
@@ -59,6 +62,12 @@ export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
     } catch(error) { setMessage(error.message) }
     finally {setBusy(false)}
   }
+  async function shareCard() {
+    if (!window.confirm('Créer un nouveau lien personnel ? Tout ancien lien de ce client cessera de fonctionner.')) return
+    setBusy(true);setMessage('')
+    try { setWalletLink(await newWalletLink(customer.id,supabase)) }
+    catch(e) {setMessage(e.message)} finally {setBusy(false)}
+  }
   return <div className="loyalty-panel">
     <h2>Clients & fidélité</h2><p className="pos-notice">Points de test · aucune valeur monétaire · récompenses à définir</p>
     {!online && <p role="status">CRM accessible en ligne. Les tickets déjà rattachés seront synchronisés au retour de la connexion.</p>}
@@ -75,6 +84,8 @@ export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
     {customer && !form && <section aria-label="Fiche client"><div className="loyalty-card"><img className="loyalty-brand-logo" src={outsideSignature} alt="Outside · Your everyday escape"/><h3>{customer.name}</h3><strong>{!historyLoaded?'Indisponible ·':summary.points} points de test</strong><p>{customer.card_code}</p><small>Carte interne · points sans valeur monétaire</small></div>
       <p>{historyLoaded ? `${summary.visits} tickets de test · ${money(summary.total)} · ` : 'Historique non confirmé · '}inscrit le {new Date(customer.joined_at).toLocaleDateString('fr-TN')}</p>
       <div className="pos-ticket-actions"><button className="btn" disabled={!online || busy} onClick={()=>onSelect(customer)}>Rattacher à la commande</button><button className="btn" disabled={!online || busy} onClick={()=>open(customer)}>Actualiser les points</button><button className="btn" disabled={!online || busy} onClick={()=>setForm({id:customer.id,name:customer.name,phone:customer.phone,marketing:customer.marketing_opt_in})}>Modifier la fiche</button></div>
+      <button className="btn" disabled={!online || busy} onClick={shareCard}>Créer / remplacer le lien client</button>
+      {walletLink && <div className="loyalty-share"><p>Faites scanner ce QR code au client pour ouvrir sa carte personnelle. Ce lien donne accès à ses points.</p><img src={qrImage(walletLink)} alt="QR code du lien personnel client"/><input aria-label="Lien personnel client" readOnly value={walletLink} onFocus={event=>event.target.select()}/><a href={walletLink} target="_blank" rel="noopener noreferrer">Ouvrir la carte client</a><button className="btn" onClick={async()=>{try{await navigator.clipboard.writeText(walletLink);setMessage('Lien copié.')}catch(_){setMessage('Sélectionnez le lien pour le copier.')}}}>Copier le lien</button></div>}
       <p className="pos-notice">{refreshKey > 0 ? 'Après synchronisation d’un ticket, actualisez les points.' : 'Historique des tickets synchronisés.'}</p>
       {tickets.map(ticket=><details key={ticket.id}><summary>{new Date(ticket.occurred_at).toLocaleString('fr-TN')} · #{ticket.ticket_number} · {ticket.voided?'Annulé':`${ticket.points} points`} · {money(ticket.total_millimes)}</summary>{ticket.items.map((item,index)=><p key={index}>{item.quantity} × {item.name}</p>)}</details>)}
     </section>}
