@@ -14,7 +14,7 @@ beforeEach(() => {
 })
 afterEach(() => act(() => root.unmount()))
 test('charge les noms, prix et familles du catalogue actif', async () => {
-  query.range.mockResolvedValue({ data: [{ id: 8, nom_produit: 'Combo Outside', famille: 'OUTSIDE COMBO', prix: '12.5' }] })
+  query.range.mockResolvedValue({ data: [{ id: null, id_produit: 'COMBO_OUTSIDE', nom_produit: 'Combo Outside', famille: 'OUTSIDE COMBO', prix: '12.5' }] })
   await act(async () => root.render(<Caisse />))
   expect(query.eq).toHaveBeenCalledWith('actif', true)
   expect(container.textContent).toContain('Combo Outside')
@@ -27,4 +27,20 @@ test('propose de réessayer après une erreur et recharge le catalogue', async (
   expect(container.querySelector('[role="alert"]')).not.toBeNull()
   await act(async () => container.querySelector('button').click())
   expect(container.textContent).toContain('Aucun produit actif')
+})
+
+
+test('des id numériques vides ne confondent pas deux produits de codes distincts', async () => {
+  query.range.mockResolvedValue({ data: [
+    { id: null, id_produit: 'KINDER', nom_produit: 'Kinder', famille: 'COOKIESIDE', prix: 7 },
+    { id: null, id_produit: 'BOMB', nom_produit: 'Choco Bomb', famille: 'COOKIESIDE', prix: 7 },
+  ] })
+  await act(async () => root.render(<Caisse />))
+  const products = container.querySelectorAll('.pos-product')
+  act(() => products[0].click())
+  act(() => products[1].click())
+  expect(container.querySelectorAll('.pos-line')).toHaveLength(2)
+  expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Kinder')
+  expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Choco Bomb')
+  expect(query.order).toHaveBeenCalledWith('id_produit')
 })

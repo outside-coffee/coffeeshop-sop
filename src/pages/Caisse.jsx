@@ -22,15 +22,18 @@ export default function Caisse() {
         while (true) {
           const { data, error: loadError } = await supabase.from('produits')
             .select('id,id_produit,nom_produit,famille,prix')
-            .eq('actif', true).order('id').range(offset, offset + 499)
+            .eq('actif', true).order('id_produit').range(offset, offset + 499)
           if (loadError) throw loadError
           if (cancelled) return
           rows.push(...(data || []))
           if (!data || data.length < 500) break
           offset += 500
         }
+        if (rows.some(product => !product.id_produit) || new Set(rows.map(product => product.id_produit)).size !== rows.length) {
+          throw new Error('Identifiants du catalogue invalides')
+        }
         setProducts(rows.map(product => ({
-          id: String(product.id),
+          id: product.id_produit,
           name: product.nom_produit || product.id_produit || 'Produit sans nom',
           category: product.famille?.trim() || 'Autres',
           price: product.prix == null ? null : Math.round(Number(product.prix) * 1000),
@@ -142,7 +145,7 @@ export function CaisseView({ products }) {
         {view==='En attente' && <><h2>Commandes en attente</h2>{!!cart.length && <p className="pos-notice">Mettez la commande courante en attente ou videz-la avant d’en reprendre une autre.</p>}{!waiting.length && <div className="pos-empty"><Clock size={32}/><p>Aucune commande en attente.</p></div>}{waiting.map(ticket=><article className="pos-order-card" key={ticket.number}><div><strong>Commande #{ticket.number}</strong><p>{ticket.service} · {ticket.items.reduce((sum,item)=>sum+item.quantity,0)} articles</p>{ticket.note && <p>{ticket.note}</p>}</div><strong>{money(ticket.total)}</strong><button className="btn btn-primary" disabled={!!cart.length} onClick={()=>resume(ticket)}>Reprendre</button></article>)}</>}
         {view==='Tickets' && <><h2>Tickets de test</h2>{!history.length && <div className="pos-empty"><Receipt size={32}/><p>Les tickets validés apparaîtront ici.</p></div>}{history.map(ticket=><button className="pos-order-card pos-ticket-button" key={ticket.number} onClick={()=>setReceipt(ticket)}><span><strong>Ticket #{ticket.number}</strong><small>{ticket.time} · {ticket.service} · {ticket.payment}</small></span><strong>{money(ticket.total)}</strong><Receipt size={20}/></button>)}</>}
       </section>
-      <aside className="pos-cart" aria-label="Panier">
+      <aside id="pos-cart" className="pos-cart" aria-label="Panier">
         <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>{activeNumber ? `Commande #${activeNumber}`:'Nouvelle commande'}</h2></div><ShoppingBag size={24}/></div>
         <div className="pos-service">{['Sur place','À emporter'].map(value=><button key={value} aria-pressed={service===value} className={service===value?'active':''} onClick={()=>setService(value)}>{value}</button>)}</div>
         {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
@@ -151,6 +154,7 @@ export function CaisseView({ products }) {
         <div className="pos-checkout"><div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div><button className="pos-pay" disabled={!cart.length} onClick={openPayment}>Encaisser en test <span>{money(total)}</span></button></div>
       </aside>
     </div>
+    {!!cart.length && <button className="pos-mobile-cart" onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><ShoppingBag size={18}/><span>Voir le panier · {cart.reduce((sum, item) => sum + item.quantity, 0)} articles</span><strong>{money(total)}</strong></button>}
     {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={()=>setPayOpen(false)}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
       {payment==='Espèces' && <><label className="pos-note">Montant reçu (DT)<input autoFocus inputMode="decimal" placeholder="0,000" value={received} onChange={event=>setReceived(event.target.value)}/></label><div className="pos-cash-shortcuts">{[...new Set([total,...[10000,20000,50000].filter(amount=>amount>=total)])].map(amount=><button key={amount} onClick={()=>setReceived((amount/1000).toFixed(3))}>{amount===total?'Exact':money(amount)}</button>)}</div><p role="status">{received && !canPay?'Saisissez un montant valide couvrant le total.':`Monnaie à rendre ${money(Math.max(0,cash-total))}`}</p></>}
       <button className="pos-pay" disabled={!canPay} onClick={checkout}>Valider le paiement de test</button></section></div>}
