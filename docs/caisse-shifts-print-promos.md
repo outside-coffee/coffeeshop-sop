@@ -16,10 +16,14 @@ L’USB direct depuis une tablette dépend de son système, du modèle et du pil
 
 Le document porte « TICKET DE TEST · NON FISCAL ». La caisse reste une simulation, sans paiement réel ni écriture de vente importée.
 
-## Promotions
+## Codes promo gérés dans le SOP
 
-Une remise manuelle par commande : pourcentage ou montant en DT, applicable à tout le ticket ou à une famille du panier. Le nom est facultatif. Les montants sont calculés en millimes ; la remise ne peut pas dépasser les produits concernés. Le sous-total, la remise et le total net sont visibles sur le ticket et à l’impression.
+Les managers et administrateurs gèrent les codes dans `/codes-promo` : code unique, libellé, type (pourcentage ou montant DT), valeur, famille ou ticket complet, activation et dates facultatives. Les dates sont inclusives en heure de Tunisie. Un nouveau code est désactivé tant que le responsable ne choisit pas de l’activer.
 
-La promotion est conservée avec la commande, restaurée lors d’une modification puis recalculée sur le panier modifié. Retirer la promotion restaure le sous-total. Vider la commande la retire. Les points fidélité sont calculés à partir du total net.
+La caisse ne permet plus de saisir une remise libre : elle sélectionne un code de la liste et l’applique. Le code et ses conditions sont conservés dans le ticket, son impression et l’historique. Une seule remise à la fois, sans dépasser les produits concernés. Les points sont calculés sur le total net.
 
-Aucune offre commerciale n’est activée automatiquement : pas d’horaires, de code promo, de cumul ni de tarif combo automatique dans cette version.
+En ligne, le code est revérifié avant la validation du ticket. S’il a été modifié, désactivé ou a expiré, la caisse bloque cette validation et demande une nouvelle sélection ou le retrait du code. Fermer le paiement pendant cette vérification annule la validation.
+
+Hors connexion, seules les conditions enregistrées sur l’appareil sont disponibles. La liste indique sa date de chargement ; les dates de validité sont contrôlées localement. Une désactivation effectuée dans le SOP ne peut être connue de la caisse tant qu’elle reste hors connexion. Aucun quota ou nombre maximal d’utilisations n’est géré dans cette version.
+
+Les anciens tickets avec une remise libre restent imprimables. Pour modifier et revalider une ancienne commande, retirer la remise libre ou choisir un code géré dans le SOP. Aucun code commercial n’a été créé automatiquement.

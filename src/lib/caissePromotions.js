@@ -11,5 +11,5 @@ export function promotionTotals(items, promo) {
 }
 export function promotionLabel(promo) {
   if(!promo) return ''
-  return `${promo.label?.trim() || 'Promotion'} · ${promo.value}${promo.type==='percent'?' %':' DT'}${promo.scope==='all'?'':` · ${promo.scope}`}`
+  return `${promo.code ? `${promo.code} · ` : ''}${promo.label?.trim() || 'Promotion'} · ${promo.value}${promo.type==='percent'?' %':' DT'}${promo.scope==='all'?'':` · ${promo.scope}`}`
 }

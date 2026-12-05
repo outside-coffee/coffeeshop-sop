@@ -4,7 +4,7 @@ import {
   BarChart2, CheckSquare, Coffee, Package,
   BookOpen, Star, Users, LogOut, MoreHorizontal, X, Shield,
   TrendingUp, ListChecks, Award, ClipboardList, UsersRound,
-  Receipt, Wallet, Database, ChevronRight, Target
+  Receipt, Wallet, Database, ChevronRight, Target, Tag
 } from 'lucide-react'
 import { useAuth, hasRole } from '../hooks/useAuth'
 import { Avatar } from './UI'
@@ -55,6 +55,7 @@ const MORE_SECTIONS = [
       { to: '/import-ventes',   icon: Database,     label: 'Importer les ventes', minRole: 'manager' },
       { to: '/admin-tasks',     icon: ClipboardList,label: 'Tâches admin',     minRole: 'manager' },
       { to: '/equipe',          icon: Users,        label: 'Comptes équipe',   minRole: 'admin'   },
+      { to: '/codes-promo', icon: Tag, label: 'Codes promo', minRole: 'manager' },
       { to: '/catalogue',       icon: Database,     label: 'Catalogue',        minRole: 'manager' },
       { to: '/factures',        icon: Receipt,      label: 'Factures',         minRole: 'manager' },
       { to: '/checklist-admin', icon: ListChecks,   label: 'Gérer les listes', minRole: 'admin'   },
@@ -78,6 +79,7 @@ const ALL_NAV = [
   { to: '/performance',     icon: Award,        label: 'Performance',      section: null,             minRole: 'manager'  },
   { to: '/objectifs',       icon: Target,       label: 'Objectifs',        section: null,             minRole: 'manager'  },
   { to: '/staff',           icon: UsersRound,   label: 'Staff',            section: 'Équipe',         minRole: 'manager'  },
+  { to: '/codes-promo', icon: Tag, label: 'Codes promo', section: 'Commercial', minRole: 'manager' },
   { to: '/finance',         icon: Wallet,       label: 'Finance',          section: 'Administration', minRole: 'manager'  },
   { to: '/import-ventes',   icon: Database,     label: 'Importer les ventes', section: null, minRole: 'manager' },
   { to: '/admin-tasks',     icon: ClipboardList,label: 'Tâches admin',     section: null,             minRole: 'manager'  },
