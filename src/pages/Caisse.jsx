@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Coffee, Search, ShoppingBag, Clock, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2 } from 'lucide-react'
+import { Coffee, Search, ShoppingBag, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2 } from 'lucide-react'
 import './Caisse.css'
+import { useAuth } from '../hooks/useAuth'
+import { OFFLINE_ACCESS, CATALOGUE_CACHE, readLocal, saveLocal, prepareOffline } from '../lib/caisseOffline'
 import { supabase } from '../lib/supabase'
 import { buildProductAliasMap } from '../lib/productAliases'
 import { rankProducts } from '../lib/caisseRanking'
@@ -8,7 +10,20 @@ import { format, parseISO, subDays } from 'date-fns'
 
 const money = value => `${(value / 1000).toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} DT`
 
+const FAMILY_COLORS = ['#dbe9e3','#eee0cf','#e4dff0','#f0dfda','#dbe7f0','#ece8c9','#d5e8e8','#efdae3','#e5e9d8','#dfdcce','#dce0f0','#e8d5c7']
+function familyColor(category, products) {
+  const families = [...new Set(products.map(product => product.category))].sort()
+  return FAMILY_COLORS[Math.max(0, families.indexOf(category)) % FAMILY_COLORS.length]
+}
+
 export default function Caisse() {
+  const { profile } = useAuth()
+  const [offlineStatus, setOfflineStatus] = useState(navigator.onLine ? 'Préparation hors connexion…' : 'Hors connexion · catalogue enregistré')
+  useEffect(() => {
+    if (!profile || profile.actif === false || !['admin', 'manager', 'barista'].includes(profile.role)) return
+    saveLocal(OFFLINE_ACCESS, { id: profile.id })
+    prepareOffline().then(() => setOfflineStatus('Prête hors connexion')).catch(() => setOfflineStatus('Hors connexion non préparé · réouvrez la page en ligne'))
+  }, [profile])
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -21,6 +36,13 @@ export default function Caisse() {
       setLoading(true)
       setError('')
       try {
+        if (!navigator.onLine) {
+          const cached = readLocal(CATALOGUE_CACHE, null)
+          if (!cached?.products?.length) throw new Error('Catalogue absent')
+          setProducts(cached.products)
+          setRankingNotice(`Catalogue enregistré le ${new Date(cached.savedAt).toLocaleString('fr-TN')} · classement conservé`)
+          return
+        }
         const rows = []
         let offset = 0
         while (true) {
@@ -69,9 +91,18 @@ export default function Caisse() {
           sorted = [...catalogue].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
           if (!cancelled) setRankingNotice('Classement des ventes indisponible · ordre alphabétique')
         }
-        if (!cancelled) setProducts(sorted)
+        if (!cancelled) {
+          setProducts(sorted)
+          if (!saveLocal(CATALOGUE_CACHE, { products: sorted, savedAt: new Date().toISOString() })) setOfflineStatus('Stockage local indisponible')
+        }
       } catch (_) {
-        if (!cancelled) setError('Impossible de charger le catalogue Outside.')
+        if (!cancelled) {
+          const cached = readLocal(CATALOGUE_CACHE, null)
+          if (cached?.products?.length) {
+            setProducts(cached.products)
+            setRankingNotice(`Connexion indisponible · catalogue du ${new Date(cached.savedAt).toLocaleString('fr-TN')}`)
+          } else setError('Impossible de charger le catalogue Outside. Une première connexion est nécessaire.')
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -83,30 +114,42 @@ export default function Caisse() {
   if (loading) return <div className="pos-page" role="status">Chargement du catalogue Outside…</div>
   if (error) return <div className="pos-page"><p role="alert">{error}</p><button className="btn btn-primary" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></div>
   if (!products.length) return <div className="pos-page">Aucun produit actif dans le catalogue Outside.</div>
-  return <CaisseView products={products} rankingNotice={rankingNotice} />
+  return <CaisseView products={products} rankingNotice={rankingNotice} offlineStatus={offlineStatus} />
 }
 
-export function CaisseView({ products, rankingNotice }) {
-  const [cart, setCart] = useState([])
+export function CaisseView({ products, rankingNotice, offlineStatus }) {
+  const storageKey = `outside-caisse-session-v1-${readLocal(OFFLINE_ACCESS, {}).id || 'local'}`
+  const [saved] = useState(() => readLocal(storageKey, {}))
+  const [storageError, setStorageError] = useState(false)
+  const [online, setOnline] = useState(navigator.onLine)
+  const [cart, setCart] = useState(saved.cart || [])
   const [category, setCategory] = useState('Tous')
   const [search, setSearch] = useState('')
-  const [service, setService] = useState('Sur place')
-  const [note, setNote] = useState('')
+  const [service, setService] = useState(saved.service || 'Sur place')
+  const [note, setNote] = useState(saved.note || '')
   const [payment, setPayment] = useState('Espèces')
   const [received, setReceived] = useState('')
   const [payOpen, setPayOpen] = useState(false)
-  const [waiting, setWaiting] = useState([])
-  const [history, setHistory] = useState([])
+  const [history, setHistory] = useState(saved.history || [])
   const [view, setView] = useState('Produits')
   const [receipt, setReceipt] = useState(null)
-  const [nextNumber, setNextNumber] = useState(1)
-  const [activeNumber, setActiveNumber] = useState(null)
+  const [nextNumber, setNextNumber] = useState(saved.nextNumber || 1)
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const validCash = /^\d+(?:[.,]\d{1,3})?$/.test(received.trim())
   const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
   const canPay = cart.length > 0 && (payment === 'Carte' || (validCash && cash >= total))
   const visible = products.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const sold = history.reduce((sum, ticket) => sum + ticket.total, 0)
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+  }, [])
+  useEffect(() => {
+    setStorageError(!saveLocal(storageKey, { cart, history, note, service, nextNumber }))
+  }, [storageKey, cart, history, note, service, nextNumber])
 
   function change(product, delta) {
     setCart(previous => {
@@ -119,27 +162,10 @@ export function CaisseView({ products, rankingNotice }) {
     setCart([])
     setNote('')
     setReceived('')
-    setActiveNumber(null)
   }
   function numberOrder() {
-    if (activeNumber !== null) return activeNumber
     setNextNumber(value => value + 1)
     return nextNumber
-  }
-  function hold() {
-    if (!cart.length) return
-    const number = numberOrder()
-    setWaiting(previous => [...previous, { number, items: cart, service, note, total }])
-    clearOrder()
-  }
-  function resume(ticket) {
-    if (cart.length) return
-    setCart(ticket.items)
-    setService(ticket.service)
-    setNote(ticket.note)
-    setActiveNumber(ticket.number)
-    setWaiting(previous => previous.filter(order => order.number !== ticket.number))
-    setView('Produits')
   }
   function checkout() {
     if (!canPay) return
@@ -159,31 +185,31 @@ export function CaisseView({ products, rankingNotice }) {
   return <div className="pos-page">
     <header className="pos-header">
       <div className="pos-brand"><span className="pos-brand-icon"><Coffee size={24}/></span><div><h1>Outside <span>coffee shop</span></h1><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
-      <div className="pos-session"><strong>{money(sold)}</strong><span>{history.length} ticket{history.length !== 1 ? 's' : ''} de test</span></div>
+      <div className="pos-session">{online && <a href="/" style={{fontSize:12,color:'inherit'}}>Quitter la caisse</a>}<strong>{money(sold)}</strong><span>{history.length} ticket{history.length !== 1 ? 's' : ''} de test</span></div>
     </header>
-    <p className="pos-notice">Simulation · Catalogue Outside · Commandes conservées pendant cette visite uniquement</p>
-    <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'En attente',icon:Clock,count:waiting.length},{name:'Tickets',icon:Receipt,count:history.length}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
+    <p className="pos-notice">Simulation · Catalogue Outside · Tickets de test enregistrés sur cet appareil</p>
+    <p className="pos-connection" role="status">{online ? offlineStatus : 'Hors connexion · mode local'}</p>{storageError && <p role="alert">Sauvegarde locale impossible. Gardez cette page ouverte.</p>}
+    <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'Tickets',icon:Receipt,count:history.length}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
     <div className="pos-layout">
       <section className="pos-catalogue" aria-label={view}>
         {view === 'Produits' && <>
           <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
-          <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
+          <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} style={{ '--family-color': familyColor(value, products) }} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
           <p className="pos-notice" role="status">{rankingNotice}</p>
-          <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='COOKIESIDE'?'cookie':product.category.includes('HOT') || product.category==='CLASSIC COFFEE'?'coffee':'fresh'}`} key={product.id} disabled={!Number.isSafeInteger(product.price) || product.price <= 0} onClick={()=>change(product,1)}>
+          <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='COOKIESIDE'?'cookie':product.category.includes('HOT') || product.category==='CLASSIC COFFEE'?'coffee':'fresh'}`} style={{ '--family-color': familyColor(product.category, products) }} key={product.id} disabled={!Number.isSafeInteger(product.price) || product.price <= 0} onClick={()=>change(product,1)}>
             <div className="pos-product-top"><span>{product.category}</span>{quantity ? <b>{quantity}</b> : <Plus size={19}/>}</div>
             <strong>{product.name}</strong><span className="pos-price">{Number.isSafeInteger(product.price) && product.price > 0 ? money(product.price) : 'Prix à renseigner'}</span>
           </button>})}</div>
           {!visible.length && <div className="pos-empty">Aucun produit trouvé.</div>}
         </>}
-        {view==='En attente' && <><h2>Commandes en attente</h2>{!!cart.length && <p className="pos-notice">Mettez la commande courante en attente ou videz-la avant d’en reprendre une autre.</p>}{!waiting.length && <div className="pos-empty"><Clock size={32}/><p>Aucune commande en attente.</p></div>}{waiting.map(ticket=><article className="pos-order-card" key={ticket.number}><div><strong>Commande #{ticket.number}</strong><p>{ticket.service} · {ticket.items.reduce((sum,item)=>sum+item.quantity,0)} articles</p>{ticket.note && <p>{ticket.note}</p>}</div><strong>{money(ticket.total)}</strong><button className="btn btn-primary" disabled={!!cart.length} onClick={()=>resume(ticket)}>Reprendre</button></article>)}</>}
         {view==='Tickets' && <><h2>Tickets de test</h2>{!history.length && <div className="pos-empty"><Receipt size={32}/><p>Les tickets validés apparaîtront ici.</p></div>}{history.map(ticket=><button className="pos-order-card pos-ticket-button" key={ticket.number} onClick={()=>setReceipt(ticket)}><span><strong>Ticket #{ticket.number}</strong><small>{ticket.time} · {ticket.service} · {ticket.payment}</small></span><strong>{money(ticket.total)}</strong><Receipt size={20}/></button>)}</>}
       </section>
       <aside id="pos-cart" className="pos-cart" aria-label="Panier">
-        <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>{activeNumber ? `Commande #${activeNumber}`:'Nouvelle commande'}</h2></div><ShoppingBag size={24}/></div>
+        <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>Nouvelle commande</h2></div><ShoppingBag size={24}/></div>
         <div className="pos-service">{['Sur place','À emporter'].map(value=><button key={value} aria-pressed={service===value} className={service===value?'active':''} onClick={()=>setService(value)}>{value}</button>)}</div>
         {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
         <div className="pos-lines">{cart.map(item=><div className="pos-line" key={item.id}><div><strong>{item.name}</strong><small>{money(item.price)} / unité</small><div className="pos-quantity"><button aria-label={`Retirer un ${item.name}`} onClick={()=>change(item,-1)}><Minus size={16}/></button><span>{item.quantity}</span><button aria-label={`Ajouter un ${item.name}`} onClick={()=>change(item,1)}><Plus size={16}/></button></div></div><strong>{money(item.price*item.quantity)}</strong></div>)}</div>
-        {!!cart.length && <><label className="pos-note">Note pour la préparation<input placeholder="Ex. sans sucre, café allongé…" maxLength={200} value={note} onChange={event=>setNote(event.target.value)}/></label><div className="pos-order-actions"><button onClick={hold}><Clock size={16}/>Mettre en attente</button><button aria-label="Vider la commande" onClick={()=>{if(window.confirm('Vider cette commande ?')) clearOrder()}}><Trash2 size={16}/></button></div></>}
+        {!!cart.length && <><label className="pos-note">Note pour la préparation<input placeholder="Ex. sans sucre, café allongé…" maxLength={200} value={note} onChange={event=>setNote(event.target.value)}/></label><div className="pos-order-actions"><button aria-label="Vider la commande" onClick={()=>{if(window.confirm('Vider cette commande ?')) clearOrder()}}><Trash2 size={16}/></button></div></>}
         <div className="pos-checkout"><div className="pos-total"><span>Total</span><strong>{money(total)}</strong></div><button className="pos-pay" disabled={!cart.length} onClick={openPayment}>Encaisser en test <span>{money(total)}</span></button></div>
       </aside>
     </div>
