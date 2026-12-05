@@ -31,7 +31,7 @@ export async function downloadCard(card,logo) {
   const [brand,qr]=await Promise.all([load(logo),load(qrImage(card.code))])
   const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200
   const ctx=canvas.getContext('2d');ctx.fillStyle='#203a43';ctx.fillRect(0,0,900,1200)
-  ctx.drawImage(brand,200,0,500,500);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='32px sans-serif'
+  ctx.drawImage(brand,150,-60,600,600);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='32px sans-serif'
   ctx.fillText(card.name,450,470,800);ctx.font='24px sans-serif';ctx.fillText('CARTE FIDÉLITÉ · TEST',450,525)
   ctx.drawImage(qr,250,575,400,400);ctx.fillText(card.code,450,1025)
   ctx.font='22px sans-serif';ctx.fillText('Présentez ce QR code à la caisse.',450,1090)
