@@ -1,6 +1,14 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import Caisse from './Caisse'
+import { CaisseView } from './Caisse'
+
+jest.mock('../lib/supabase', () => ({ supabase: {} }))
+const products = [
+  { id: 'espresso', name: 'Espresso', category: 'CLASSIC COFFEE', price: 3500 },
+  { id: 'double', name: 'Double espresso', category: 'CLASSIC COFFEE', price: 4500 },
+  { id: 'bomb', name: 'Choco Bomb', category: 'COOKIESIDE', price: 7000 },
+  { id: 'invalid', name: 'Sans prix', category: 'EXTRA', price: null },
+]
 
 global.IS_REACT_ACT_ENVIRONMENT = true
 let container, root
@@ -8,7 +16,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => root.render(<Caisse />))
+  act(() => root.render(<CaisseView products={products} />))
 })
 afterEach(() => { act(() => root.unmount()); container.remove() })
 const button = text => [...container.querySelectorAll('button')].find(element => element.textContent.includes(text))
@@ -48,4 +56,11 @@ test('fermer le paiement conserve la commande', () => {
   click(container.querySelector('[aria-label="Fermer le paiement"]'))
   expect(container.querySelector('[aria-label="Panier"]').textContent).toContain('Choco Bomb')
   expect(button('Encaisser en test').disabled).toBe(false)
+})
+
+
+test('les familles proviennent du catalogue et un prix absent bloque l’ajout', () => {
+  expect(button('COOKIESIDE')).toBeDefined()
+  expect(button('EXTRA')).toBeDefined()
+  expect(button('Sans prix').disabled).toBe(true)
 })

@@ -1,20 +1,57 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Coffee, Search, ShoppingBag, Clock, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2 } from 'lucide-react'
 import './Caisse.css'
+import { supabase } from '../lib/supabase'
 
-const PRODUCTS = [
-  { id: 'espresso', name: 'Espresso', category: 'Cafés', price: 3500 },
-  { id: 'double', name: 'Double espresso', category: 'Cafés', price: 4500 },
-  { id: 'frappe', name: 'Frappuccino Speculoos', category: 'Boissons fraîches', price: 8500 },
-  { id: 'citron', name: 'Citronnade', category: 'Boissons fraîches', price: 5500 },
-  { id: 'white', name: 'White Speculoos', category: 'Cookies', price: 7000 },
-  { id: 'bomb', name: 'Choco Bomb', category: 'Cookies', price: 7000 },
-  { id: 'pistache', name: 'Choco Pistachio', category: 'Cookies', price: 7500 },
-  { id: 'nutella', name: 'Nutella Street', category: 'Cookies', price: 7000 },
-]
 const money = value => `${(value / 1000).toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} DT`
 
 export default function Caisse() {
+  const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      setError('')
+      try {
+        const rows = []
+        let offset = 0
+        while (true) {
+          const { data, error: loadError } = await supabase.from('produits')
+            .select('id,id_produit,nom_produit,famille,prix')
+            .eq('actif', true).order('id').range(offset, offset + 499)
+          if (loadError) throw loadError
+          if (cancelled) return
+          rows.push(...(data || []))
+          if (!data || data.length < 500) break
+          offset += 500
+        }
+        setProducts(rows.map(product => ({
+          id: String(product.id),
+          name: product.nom_produit || product.id_produit || 'Produit sans nom',
+          category: product.famille?.trim() || 'Autres',
+          price: product.prix == null ? null : Math.round(Number(product.prix) * 1000),
+        })))
+      } catch (_) {
+        if (!cancelled) setError('Impossible de charger le catalogue Outside.')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [attempt])
+
+  if (loading) return <div className="pos-page" role="status">Chargement du catalogue Outside…</div>
+  if (error) return <div className="pos-page"><p role="alert">{error}</p><button className="btn btn-primary" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></div>
+  if (!products.length) return <div className="pos-page">Aucun produit actif dans le catalogue Outside.</div>
+  return <CaisseView products={products} />
+}
+
+export function CaisseView({ products }) {
   const [cart, setCart] = useState([])
   const [category, setCategory] = useState('Tous')
   const [search, setSearch] = useState('')
@@ -33,7 +70,7 @@ export default function Caisse() {
   const validCash = /^\d+(?:[.,]\d{1,3})?$/.test(received.trim())
   const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
   const canPay = cart.length > 0 && (payment === 'Carte' || (validCash && cash >= total))
-  const visible = PRODUCTS.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+  const visible = products.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const sold = history.reduce((sum, ticket) => sum + ticket.total, 0)
 
   function change(product, delta) {
@@ -89,16 +126,16 @@ export default function Caisse() {
       <div className="pos-brand"><span className="pos-brand-icon"><Coffee size={24}/></span><div><h1>Outside <span>coffee shop</span></h1><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
       <div className="pos-session"><strong>{money(sold)}</strong><span>{history.length} ticket{history.length !== 1 ? 's' : ''} de test</span></div>
     </header>
-    <p className="pos-notice">Simulation · Prix de démonstration · Commandes conservées pendant cette visite uniquement</p>
+    <p className="pos-notice">Simulation · Catalogue Outside · Commandes conservées pendant cette visite uniquement</p>
     <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'En attente',icon:Clock,count:waiting.length},{name:'Tickets',icon:Receipt,count:history.length}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
     <div className="pos-layout">
       <section className="pos-catalogue" aria-label={view}>
         {view === 'Produits' && <>
           <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
-          <div className="pos-categories">{['Tous','Cafés','Boissons fraîches','Cookies'].map(value=><button key={value} aria-pressed={category===value} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
-          <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='Cookies'?'cookie':product.category==='Cafés'?'coffee':'fresh'}`} key={product.id} onClick={()=>change(product,1)}>
-            <div className="pos-product-top"><span>{product.category==='Cookies'?'Cookie':product.category==='Cafés'?'Café':'Boisson'}</span>{quantity ? <b>{quantity}</b> : <Plus size={19}/>}</div>
-            <strong>{product.name}</strong><span className="pos-price">{money(product.price)}</span>
+          <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
+          <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='COOKIESIDE'?'cookie':product.category.includes('HOT') || product.category==='CLASSIC COFFEE'?'coffee':'fresh'}`} key={product.id} disabled={!Number.isSafeInteger(product.price) || product.price <= 0} onClick={()=>change(product,1)}>
+            <div className="pos-product-top"><span>{product.category}</span>{quantity ? <b>{quantity}</b> : <Plus size={19}/>}</div>
+            <strong>{product.name}</strong><span className="pos-price">{Number.isSafeInteger(product.price) && product.price > 0 ? money(product.price) : 'Prix à renseigner'}</span>
           </button>})}</div>
           {!visible.length && <div className="pos-empty">Aucun produit trouvé.</div>}
         </>}
