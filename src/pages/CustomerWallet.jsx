@@ -38,8 +38,8 @@ export default function CustomerWallet() {
     {error && <p role="alert">{error}</p>}
     {!card && !busy && <p>Demandez votre lien personnel à l’équipe Outside. Un ancien lien peut avoir été remplacé.</p>}
     {card && <><section className="customer-wallet-card" aria-label="Carte fidélité Outside">
-      <div className="wallet-card-face"><div className="wallet-card-orbit" aria-hidden="true"/><span className="wallet-member-pill">YOUR EVERYDAY CARD</span>
-        <div className="wallet-logo-window"><img className="customer-wallet-brand" width="500" height="500" src={signature} alt="Outside · Your everyday escape"/></div>
+      <div className="wallet-card-face"><span className="wallet-member-pill">VOTRE CARTE FIDÉLITÉ</span>
+        <svg className="wallet-logo" viewBox="0 130 500 250" role="img" aria-label="Outside · Your everyday escape"><title>Outside · Your everyday escape</title><image href={signature} width="500" height="500"/></svg>
         <div className="wallet-member"><small>UNE CARTE. VOTRE PAUSE.</small><h2>{card.name}</h2></div>
         <div className="wallet-card-bottom"><span>COFFEE · COOKIES · GOOD DAYS</span><ArrowUpRight size={22} aria-hidden="true"/></div>
       </div>
