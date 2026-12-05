@@ -4,6 +4,7 @@ import './Caisse.css'
 import outsideLogo from '../assets/outside-logo.png'
 import outsideSymbol from '../assets/outside-symbol.png'
 import LoyaltyPanel from './LoyaltyPanel'
+import CustomerCardScanner from './CustomerCardScanner'
 import { earnedPoints, enqueueLoyalty } from '../lib/loyalty'
 import { useAuth } from '../hooks/useAuth'
 import { OFFLINE_ACCESS, CATALOGUE_CACHE, readLocal, saveLocal, prepareOffline } from '../lib/caisseOffline'
@@ -139,6 +140,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   const [receipt, setReceipt] = useState(null)
   const [editingNumber, setEditingNumber] = useState(saved.editingNumber ?? null)
   const [nextNumber, setNextNumber] = useState(saved.nextNumber || 1)
+  const [scanOpen, setScanOpen] = useState(false)
   const [customerName, setCustomerName] = useState('')
   const [customerId, setCustomerId] = useState(saved.customerId || null)
   const [pointsStep, setPointsStep] = useState(saved.pointsStep || 1000)
@@ -183,6 +185,8 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     }
     sync()
   }, [online, loyaltyOutbox, syncAttempt, storageError])
+
+  useEffect(() => { if (!online) setScanOpen(false) }, [online])
 
   function change(product, delta) {
     setCart(previous => {
@@ -250,7 +254,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     {!!loyaltyOutbox.length && <p className="pos-connection" role="status">{loyaltyOutbox.length} opération(s) fidélité à synchroniser. {syncError}{syncError && <button className="btn" disabled={!online} onClick={()=>setSyncAttempt(value=>value+1)}>Réessayer la synchronisation</button>}</p>}
     <div className="pos-layout">
       <section className="pos-catalogue" aria-label={view}>
-        {view === 'Clients' && <LoyaltyPanel online={online} refreshKey={crmRefresh} onSelect={client=>{setCustomerId(client.id);setCustomerName(client.name);setView('Produits')}} />}
+        {view === 'Clients' && <LoyaltyPanel online={online} onScan={()=>setScanOpen(true)} refreshKey={crmRefresh} onSelect={client=>{setCustomerId(client.id);setCustomerName(client.name);setView('Produits')}} />}
         {view === 'Produits' && <>
           <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
           <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} style={{ '--family-color': familyColor(value, products) }} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
@@ -266,7 +270,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
       <aside id="pos-cart" className="pos-cart" aria-label="Panier">
         <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>{editingNumber === null ? 'Nouvelle commande' : `Modifier le ticket #${editingNumber}`}</h2></div><ShoppingBag size={24}/></div>
         {editingNumber !== null && <button className="btn" onClick={clearOrder}>Annuler la modification</button>}
-        <div className="pos-loyalty"><button className="btn" onClick={()=>setView('Clients')}>{customerId ? `${customerName || 'Client fidélité rattaché'} · changer` : 'Ajouter un client fidélité'}</button>{customerId && <><button className="btn" onClick={()=>setCustomerId(null)}>Retirer le client</button><p>{earnedPoints(total,pointsStep)} points de test sur ce ticket</p></>}
+        <div className="pos-loyalty"><button className="btn" disabled={!online} onClick={()=>setScanOpen(true)}>Scanner une carte</button><button className="btn" onClick={()=>setView('Clients')}>{customerId ? `${customerName || 'Client fidélité rattaché'} · changer` : 'Ajouter un client fidélité'}</button>{customerId && <><button className="btn" onClick={()=>setCustomerId(null)}>Retirer le client</button><p>{earnedPoints(total,pointsStep)} points de test sur ce ticket</p></>}
         <details><summary>Barème de test</summary><label>DT pour 1 point<input aria-label="DT pour 1 point" type="number" min="0.1" max="100" step="0.1" value={pointsStep/1000} onChange={event=>{const value=Math.round(Number(event.target.value)*1000);if(value>=100 && value<=100000)setPointsStep(value)}}/></label><small>Arrondi inférieur par ticket · récompenses à définir</small></details></div>
         <div className="pos-service">{['Sur place','À emporter'].map(value=><button key={value} aria-pressed={service===value} className={service===value?'active':''} onClick={()=>setService(value)}>{value}</button>)}</div>
         {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
@@ -276,6 +280,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
       </aside>
     </div>
     {!!cart.length && <button className="pos-mobile-cart" onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><ShoppingBag size={18}/><span>Voir le panier · {cart.reduce((sum, item) => sum + item.quantity, 0)} articles</span><strong>{money(total)}</strong></button>}
+    {scanOpen && online && <CustomerCardScanner onClose={()=>setScanOpen(false)} onSelect={client=>{setCustomerId(client.id);setCustomerName(client.name);setScanOpen(false);setView('Produits')}}/>}
     {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={()=>setPayOpen(false)}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
       {payment==='Espèces' && <><label className="pos-note">Montant reçu (DT)<input autoFocus inputMode="decimal" placeholder="0,000" value={received} onChange={event=>setReceived(event.target.value)}/></label><div className="pos-cash-shortcuts">{[...new Set([total,...[10000,20000,50000].filter(amount=>amount>=total)])].map(amount=><button key={amount} onClick={()=>setReceived((amount/1000).toFixed(3))}>{amount===total?'Exact':money(amount)}</button>)}</div><p role="status">{received && !canPay?'Saisissez un montant valide couvrant le total.':`Monnaie à rendre ${money(Math.max(0,cash-total))}`}</p></>}
       <button className="pos-pay" disabled={!canPay} onClick={checkout}>{editingNumber === null ? 'Valider le paiement de test' : 'Confirmer la modification'}</button></section></div>}

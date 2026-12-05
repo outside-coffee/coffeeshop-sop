@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase'
 import { normalizePhone, loyaltySummary } from '../lib/loyalty'
 
 const money = value => `${(value/1000).toFixed(3)} DT`
-export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
+export default function LoyaltyPanel({ onSelect, online, refreshKey, onScan }) {
   const [walletLink,setWalletLink] = useState('')
   const [query,setQuery] = useState('')
   const [customers,setCustomers] = useState([])
@@ -71,6 +71,7 @@ export default function LoyaltyPanel({ onSelect, online, refreshKey }) {
   return <div className="loyalty-panel">
     <h2>Clients & fidélité</h2><p className="pos-notice">Points de test · aucune valeur monétaire · récompenses à définir</p>
     {!online && <p role="status">CRM accessible en ligne. Les tickets déjà rattachés seront synchronisés au retour de la connexion.</p>}
+    {onScan && <button className="btn" disabled={!online || busy} onClick={onScan}>Scanner une carte</button>}
     <form className="loyalty-search" onSubmit={search}><input aria-label="Rechercher un client" placeholder="Prénom, téléphone ou code OUT-…" value={query} onChange={e=>setQuery(e.target.value)}/><button className="btn" disabled={!online || busy}>Rechercher</button></form>
     <button className="btn" disabled={!online || busy} onClick={()=>{setCustomer(null);setForm({name:'',phone:'',marketing:false,accepted:false})}}>Nouveau client</button>
     {message && <p role="status">{message}</p>}
