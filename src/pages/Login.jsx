@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { Spinner } from '../components/UI'
+import outsideSignature from '../assets/outside-signature.png'
 
-export default function LoginPage({ employee = false }) {
-  const destination = employee ? '/employes/importation' : '/'
+export default function LoginPage({ employee = false, caisse = false }) {
+  const destination = caisse ? '/caisse' : employee ? '/employes/importation' : '/'
   const { signIn } = useAuth()
   const navigate   = useNavigate()
 
@@ -94,16 +95,16 @@ export default function LoginPage({ employee = false }) {
   const DIGITS = ['1','2','3','4','5','6','7','8','9','','0','⌫']
 
   return (
-    <div className="auth-page">
+    <div className={`auth-page ${caisse ? 'caisse-login' : ''}`}>
       <div className="auth-card">
         <div className="auth-logo">
-          <h1>Outside</h1>
-          <p>Your Everyday Escape</p>
+          {caisse ? <svg className="caisse-login-logo" viewBox="0 130 500 250" role="img" aria-label="Outside · Caisse"><title>Outside · Caisse</title><image href={outsideSignature} width="500" height="500"/></svg> : <><h1>Outside</h1><p>Your Everyday Escape</p></>}
         </div>
 
-        <h2>{employee ? 'Espace employés' : 'Connexion'}</h2>
+        <h2>{caisse ? 'Connexion caisse' : employee ? 'Espace employés' : 'Connexion'}</h2>
+        {caisse && <p>Choisissez votre profil pour ouvrir la caisse Outside. Mode test · tickets, clients et fidélité.</p>}
         {employee && <p>Connecte-toi pour importer les ventes de la caisse.</p>}
-        <p><Link to={employee ? '/login' : '/employes/connexion'}>{employee ? 'Accès gestion' : 'Espace employés — Importation'}</Link></p>
+        {!caisse && <p><Link to={employee ? '/login' : '/employes/connexion'}>{employee ? 'Accès gestion' : 'Espace employés — Importation'}</Link></p>}
         {/* ÉTAPE 1 — SÉLECTION PROFIL */}
         {step === 'select' && (
           <form onSubmit={handleSelect}>
