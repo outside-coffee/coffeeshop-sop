@@ -61,3 +61,47 @@ test('les familles proviennent du catalogue et un prix absent bloque l’ajout',
   expect(button('EXTRA')).toBeDefined()
   expect(button('Sans prix').disabled).toBe(true)
 })
+
+
+function createTicket() {
+  click(button('Double espresso'))
+  click(button('Encaisser en test'))
+  click(button('Exact'))
+  click(button('Valider le paiement'))
+}
+
+test('modifier un ticket remplace le ticket et recalcule le total sans doublon', () => {
+  createTicket()
+  click(button('Modifier le ticket'))
+  click(container.querySelector('[aria-label="Ajouter un Double espresso"]'))
+  click(button('Enregistrer la modification'))
+  click(button('Exact'))
+  click(button('Confirmer la modification'))
+  expect(container.querySelector('[role="dialog"]').textContent).toContain('9,000')
+  expect(container.querySelector('[role="dialog"]').textContent).toContain('Ticket #1')
+  click(button('Retour à la caisse'))
+  click(button('Tickets'))
+  expect(container.querySelectorAll('.pos-ticket-button')).toHaveLength(1)
+})
+
+test('annuler une modification conserve le ticket original', () => {
+  createTicket()
+  click(button('Modifier le ticket'))
+  click(container.querySelector('[aria-label="Ajouter un Double espresso"]'))
+  click(button('Annuler la modification'))
+  click(button('Tickets'))
+  expect(container.querySelector('.pos-ticket-button').textContent).toContain('4,500')
+})
+
+test('supprimer demande confirmation et retire le ticket du total local', () => {
+  createTicket()
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false)
+  click(button('Supprimer le ticket'))
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+  confirm.mockReturnValue(true)
+  click(button('Supprimer le ticket'))
+  click(button('Tickets'))
+  expect(container.querySelectorAll('.pos-ticket-button')).toHaveLength(0)
+  expect(container.querySelector('.pos-session').textContent).toContain('0,000')
+  confirm.mockRestore()
+})
