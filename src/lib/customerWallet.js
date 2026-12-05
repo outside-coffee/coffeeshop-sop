@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-generator'
 export function qrImage(value) {
-  const qr=qrcode(0,'M');qr.addData(value);qr.make();return qr.createDataURL(6,4)
+  const qr=qrcode(0,'M');qr.addData(value);qr.make();return qr.createDataURL(6,24)
 }
 export async function newWalletLink(customerId,client,origin=window.location.origin,cryptoApi=window.crypto) {
   const token=Array.from(cryptoApi.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('')
@@ -29,13 +29,26 @@ export function downloadBlob(blob,filename) {
 export async function downloadCard(card,logo) {
   const load=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src})
   const [brand,qr]=await Promise.all([load(logo),load(qrImage(card.code))])
-  const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#203a43';ctx.fillRect(0,0,900,1200)
-  ctx.drawImage(brand,150,-60,600,600);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='32px sans-serif'
-  ctx.fillText(card.name,450,470,800);ctx.font='24px sans-serif';ctx.fillText('CARTE FIDÉLITÉ · TEST',450,525)
-  ctx.drawImage(qr,250,575,400,400);ctx.fillText(card.code,450,1025)
-  ctx.font='22px sans-serif';ctx.fillText('Présentez ce QR code à la caisse.',450,1090)
-  ctx.fillText('Points à jour sur votre lien personnel.',450,1130)
+  const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1280
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='#f6f1e8';ctx.fillRect(0,0,900,1280)
+  ctx.fillStyle='#203a43';ctx.fillRect(0,0,900,510)
+  ctx.strokeStyle='#d7e3bb35';ctx.lineWidth=2
+  for(const radius of [135,180,225]) { ctx.beginPath();ctx.arc(925,190,radius,0,Math.PI*2);ctx.stroke() }
+  ctx.fillStyle='#d7e3bb';ctx.fillRect(60,45,280,42)
+  ctx.fillStyle='#203a43';ctx.font='bold 17px sans-serif';ctx.fillText('YOUR EVERYDAY CARD',78,73)
+  ctx.drawImage(brand,55,50,450,450)
+  ctx.fillStyle='#d6ddd9';ctx.font='17px sans-serif';ctx.fillText('UNE CARTE. VOTRE PAUSE.',60,350)
+  ctx.fillStyle='#fff';ctx.font='38px sans-serif';ctx.fillText(card.name,60,404,760)
+  ctx.strokeStyle='#ffffff30';ctx.beginPath();ctx.moveTo(60,440);ctx.lineTo(840,440);ctx.stroke()
+  ctx.fillStyle='#d7e3bb';ctx.font='16px sans-serif';ctx.fillText('COFFEE · COOKIES · GOOD DAYS',60,480)
+  ctx.fillStyle='#203a43';ctx.textAlign='center';ctx.font='bold 21px sans-serif';ctx.fillText('SCAN. SIP. REPEAT.',450,572)
+  ctx.fillStyle='#fff';ctx.fillRect(220,600,460,460)
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(qr,240,620,420,420)
+  ctx.fillStyle='#203a43';ctx.font='23px monospace';ctx.fillText(card.code,450,1100)
+  ctx.font='23px sans-serif';ctx.fillText('Un petit scan avant votre prochaine pause.',450,1150)
+  ctx.fillStyle='#6b756d';ctx.font='18px sans-serif';ctx.fillText('Points à jour sur votre lien personnel · carte de test',450,1195)
+  ctx.fillStyle='#a64d28';ctx.font='bold 18px sans-serif';ctx.fillText('YOUR EVERYDAY ESCAPE.',450,1245)
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
   if(!blob) throw new Error('Téléchargement impossible.')
   downloadBlob(blob,'Outside-carte-fidelite.png')
