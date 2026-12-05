@@ -102,6 +102,6 @@ test('supprimer demande confirmation et retire le ticket du total local', () => 
   click(button('Supprimer le ticket'))
   click(button('Tickets'))
   expect(container.querySelectorAll('.pos-ticket-button')).toHaveLength(0)
-  expect(container.querySelector('.pos-session').textContent).toContain('0,000')
+  expect(container.querySelector('.pos-session').textContent).toBe('0 tickets')
   confirm.mockRestore()
 })
