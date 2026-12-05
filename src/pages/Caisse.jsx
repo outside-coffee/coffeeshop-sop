@@ -140,7 +140,6 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
   const canPay = cart.length > 0 && (payment === 'Carte' || (validCash && cash >= total))
   const visible = products.filter(product => (category === 'Tous' || category === product.category) && product.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
-  const sold = history.reduce((sum, ticket) => sum + ticket.total, 0)
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
@@ -203,7 +202,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   return <div className="pos-page">
     <header className="pos-header">
       <div className="pos-brand"><span className="pos-brand-icon"><Coffee size={24}/></span><div><h1>Outside <span>coffee shop</span></h1><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
-      <div className="pos-session">{online && <a href="/" style={{fontSize:12,color:'inherit'}}>Quitter la caisse</a>}<strong>{money(sold)}</strong><span>{history.length} ticket{history.length !== 1 ? 's' : ''} de test</span></div>
+      <div className="pos-session"><strong>{history.length} ticket{history.length !== 1 ? 's' : ''}</strong></div>
     </header>
     <p className="pos-notice">Simulation · Catalogue Outside · Tickets de test enregistrés sur cet appareil</p>
     <p className="pos-connection" role="status">{online ? offlineStatus : 'Hors connexion · mode local'}</p>{storageError && <p role="alert">Sauvegarde locale impossible. Gardez cette page ouverte.</p>}
