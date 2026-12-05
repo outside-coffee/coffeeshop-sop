@@ -16,10 +16,10 @@ function worker(fetch) {
   return { handlers, cached, cache }
 }
 
-test('le rechargement de caisse hors ligne utilise la page enregistrée', async () => {
+test.each(['/caisse','/caisse/','/caisse-test'])('le rechargement hors ligne de %s utilise la page enregistrée', async route => {
   const {handlers,cached}=worker(jest.fn().mockRejectedValue(new Error('offline')))
   let response
-  handlers.fetch({request:{url:'https://outside.test/caisse-test',method:'GET',mode:'navigate'},respondWith:value=>{response=value}})
+  handlers.fetch({request:{url:`https://outside.test${route}`,method:'GET',mode:'navigate'},respondWith:value=>{response=value}})
   expect(await response).toBe(cached)
 })
 

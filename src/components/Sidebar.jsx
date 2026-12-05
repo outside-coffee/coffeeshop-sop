@@ -24,7 +24,7 @@ const MORE_SECTIONS = [
     minRole: 'barista',
     items: [
       { to: '/employes/importation', icon: Database, label: 'Importation de données', minRole: 'barista' },
-      { to: '/caisse-test', icon: Coffee, label: 'Caisse · Test', minRole: 'barista' },
+      { to: '/caisse', icon: Coffee, label: 'Caisse · Test', minRole: 'barista' },
       { to: '/rapport',     icon: Coffee,       label: 'Rapport shift',   minRole: 'barista' },
       { to: '/stock',       icon: Package,      label: 'Stock',           minRole: 'barista' },
       { to: '/recettes',    icon: BookOpen,     label: 'Recettes',        minRole: 'barista' },
@@ -64,7 +64,7 @@ const MORE_SECTIONS = [
 
 // ── DESKTOP SIDEBAR — flat list avec sections ────────────────────────────
 const ALL_NAV = [
-  { to: '/caisse-test', icon: Coffee, label: 'Caisse · Test', section: 'Caisse', minRole: 'barista' },
+  { to: '/caisse', icon: Coffee, label: 'Caisse · Test', section: 'Caisse', minRole: 'barista' },
   { to: '/',            icon: BarChart2,    label: 'Dashboard',      section: "Vue d'ensemble", minRole: 'barista'  },
   { to: '/employes/importation', icon: Database, label: 'Importation de données', section: 'Employés', minRole: 'barista' },
   { to: '/ouverture',   icon: CheckSquare,  label: 'Ouverture',      section: 'Opérationnel',   minRole: 'barista'  },

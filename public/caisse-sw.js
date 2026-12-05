@@ -19,7 +19,7 @@ self.addEventListener('message', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin || event.request.method !== 'GET') return
-  if (event.request.mode === 'navigate' && url.pathname === '/caisse-test') {
+  if (event.request.mode === 'navigate' && ['/caisse', '/caisse/', '/caisse-test'].includes(url.pathname)) {
     event.respondWith(fetch(event.request).catch(async () => {
       const shell = await caches.match('/index.html', { cacheName: CACHE })
       return shell || new Response('Ouvrez d’abord la caisse avec une connexion internet.', { status: 503 })

@@ -22,7 +22,7 @@ import Finance from './pages/Finance'
 import Catalogue from './pages/Catalogue'
 import Objectifs from './pages/Objectifs'
 import ImportSales from './pages/ImportSales'
-import Caisse from './pages/Caisse'
+import CaisseAccess, { CaisseWorkspace, CaisseOfflineBlocked } from './pages/CaisseWorkspace'
 import CustomerWallet from './pages/CustomerWallet'
 import { Spinner } from './components/UI'
 
@@ -61,7 +61,6 @@ function ProtectedLayout() {
           <Route path="/shift-matin" element={<ChecklistPage type="shift_end_morning" />} />
           <Route path="/fermeture" element={<ChecklistPage type="closing" />} />
           <Route path="/rapport" element={<ShiftReport />} />
-          <Route path="/caisse-test" element={<RequireRole minRole="barista"><Caisse /></RequireRole>} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/recettes" element={<Recipes />} />
           <Route path="/standards" element={<Standards />} />
@@ -90,7 +89,7 @@ function RequireRole({ minRole, children }) {
   return children
 }
 
-function AppRoutes() {
+export function AppRoutes() {
   const { user, loading } = useAuth()
 
   if (loading) return (
@@ -101,6 +100,9 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/caisse" element={<CaisseAccess />} />
+      <Route path="/caisse/connexion" element={user ? <Navigate to="/caisse" replace /> : <LoginPage caisse />} />
+      <Route path="/caisse-test" element={<Navigate to="/caisse" replace />} />
       <Route path="/employes/connexion" element={user ? <Navigate to="/employes/importation" replace /> : <LoginPage employee />} />
       <Route path="/employes/importation" element={<EmployeeImport />} />
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
@@ -111,7 +113,8 @@ function AppRoutes() {
 
 export default function App() {
   if (window.location.pathname === '/ma-carte') return <CustomerWallet />
-  if (!navigator.onLine && window.location.pathname === '/caisse-test' && readLocal(OFFLINE_ACCESS, null)?.id) return <Caisse />
+  if (!navigator.onLine && ['/caisse', '/caisse/', '/caisse-test'].includes(window.location.pathname)) return readLocal(OFFLINE_ACCESS, null)?.id ? <CaisseWorkspace offline /> : <CaisseOfflineBlocked />
+  if (!navigator.onLine && window.location.pathname === '/caisse/connexion') return <CaisseOfflineBlocked />
   return (
     <AuthProvider>
       <BrowserRouter>
