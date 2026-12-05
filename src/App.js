@@ -23,6 +23,7 @@ import Catalogue from './pages/Catalogue'
 import Objectifs from './pages/Objectifs'
 import ImportSales from './pages/ImportSales'
 import Caisse from './pages/Caisse'
+import CustomerWallet from './pages/CustomerWallet'
 import { Spinner } from './components/UI'
 
 export function EmployeeImport() {
@@ -109,6 +110,7 @@ function AppRoutes() {
 }
 
 export default function App() {
+  if (window.location.pathname === '/ma-carte') return <CustomerWallet />
   if (!navigator.onLine && window.location.pathname === '/caisse-test' && readLocal(OFFLINE_ACCESS, null)?.id) return <Caisse />
   return (
     <AuthProvider>

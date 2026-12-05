@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Coffee, Search, ShoppingBag, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2, Edit2 } from 'lucide-react'
 import './Caisse.css'
+import outsideLogo from '../assets/outside-logo.png'
+import outsideSymbol from '../assets/outside-symbol.png'
+import LoyaltyPanel from './LoyaltyPanel'
+import { earnedPoints, enqueueLoyalty } from '../lib/loyalty'
 import { useAuth } from '../hooks/useAuth'
 import { OFFLINE_ACCESS, CATALOGUE_CACHE, readLocal, saveLocal, prepareOffline } from '../lib/caisseOffline'
 import { supabase } from '../lib/supabase'
@@ -135,6 +139,16 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   const [receipt, setReceipt] = useState(null)
   const [editingNumber, setEditingNumber] = useState(saved.editingNumber ?? null)
   const [nextNumber, setNextNumber] = useState(saved.nextNumber || 1)
+  const [customerName, setCustomerName] = useState('')
+  const [customerId, setCustomerId] = useState(saved.customerId || null)
+  const [pointsStep, setPointsStep] = useState(saved.pointsStep || 1000)
+  const [loyaltyOutbox, setLoyaltyOutbox] = useState(saved.loyaltyOutbox || [])
+  const [syncError, setSyncError] = useState('')
+  const [syncAttempt, setSyncAttempt] = useState(0)
+  const [crmRefresh, setCrmRefresh] = useState(0)
+  const syncingLoyalty = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const validCash = /^\d+(?:[.,]\d{1,3})?$/.test(received.trim())
   const cash = validCash ? Math.round(Number(received.replace(',', '.')) * 1000) : 0
@@ -148,8 +162,27 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
   }, [])
   useEffect(() => {
-    setStorageError(!saveLocal(storageKey, { cart, history, note, service, nextNumber, editingNumber }))
-  }, [storageKey, cart, history, note, service, nextNumber, editingNumber])
+    setStorageError(!saveLocal(storageKey, { cart, history, note, service, nextNumber, editingNumber, customerId, pointsStep, loyaltyOutbox }))
+  }, [storageKey, cart, history, note, service, nextNumber, editingNumber, customerId, pointsStep, loyaltyOutbox])
+
+  useEffect(() => {
+    if (!online || !loyaltyOutbox.length || storageError || syncingLoyalty.current) return
+    syncingLoyalty.current = true
+    const entry = loyaltyOutbox[0]
+    async function sync() {
+      try {
+        const { error } = await supabase.from('loyalty_test_tickets').upsert(entry, { onConflict: 'id' })
+        if (error) throw error
+        if (mounted.current) {
+          setLoyaltyOutbox(previous => previous.filter(item => item !== entry))
+          setSyncError(''); setCrmRefresh(value => value + 1)
+          setSyncAttempt(value => value + 1)
+        }
+      } catch (_) { if (mounted.current) setSyncError('Fidélité non synchronisée. Les opérations restent sur cet appareil.') }
+      finally { syncingLoyalty.current = false }
+    }
+    sync()
+  }, [online, loyaltyOutbox, syncAttempt, storageError])
 
   function change(product, delta) {
     setCart(previous => {
@@ -163,6 +196,8 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     setNote('')
     setReceived('')
     setEditingNumber(null)
+    setCustomerId(null)
+    setCustomerName('')
   }
   function numberOrder() {
     setNextNumber(value => value + 1)
@@ -171,10 +206,11 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   function checkout() {
     if (!canPay) return
     const original = history.find(ticket => ticket.number === editingNumber)
-    const ticket = { number: editingNumber ?? numberOrder(), items: cart, total, service, note, payment,
+    const ticket = { loyaltyId: original?.loyaltyId || (customerId ? crypto.randomUUID() : null), customerId, pointsStep, occurredAt: original?.occurredAt || new Date().toISOString(), number: editingNumber ?? numberOrder(), items: cart, total, service, note, payment,
       change: payment === 'Espèces' ? cash - total : 0,
       time: original?.time || new Date().toLocaleTimeString('fr-TN', { hour: '2-digit', minute: '2-digit' }) }
     setHistory(previous => editingNumber === null ? [ticket, ...previous] : previous.map(item => item.number === editingNumber ? ticket : item))
+    setLoyaltyOutbox(previous => enqueueLoyalty(previous, ticket))
     setReceipt(ticket)
     setPayOpen(false)
     clearOrder()
@@ -184,6 +220,9 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     setCart(ticket.items.map(item => ({ ...item })))
     setService(ticket.service)
     setNote(ticket.note || '')
+    setCustomerName('')
+    setCustomerId(ticket.customerId || null)
+    setPointsStep(ticket.pointsStep || 1000)
     setEditingNumber(ticket.number)
     setReceipt(null)
     setView('Produits')
@@ -191,6 +230,7 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   function deleteTicket(ticket) {
     if (!window.confirm(`Supprimer le ticket de test #${ticket.number} ?`)) return
     setHistory(previous => previous.filter(item => item.number !== ticket.number))
+    setLoyaltyOutbox(previous => enqueueLoyalty(previous, ticket, true))
     if (editingNumber === ticket.number) clearOrder()
     setReceipt(null)
   }
@@ -201,14 +241,16 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
   }
   return <div className="pos-page">
     <header className="pos-header">
-      <div className="pos-brand"><span className="pos-brand-icon"><Coffee size={24}/></span><div><h1>Outside <span>coffee shop</span></h1><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
+      <div className="pos-brand"><div><h1 className="pos-brand-heading">Outside coffee shop</h1><img className="pos-brand-logo" src={outsideLogo} alt="Outside"/><p>Caisse comptoir <span className="pos-test">Mode test</span></p></div></div>
       <div className="pos-session"><strong>{history.length} ticket{history.length !== 1 ? 's' : ''}</strong></div>
     </header>
     <p className="pos-notice">Simulation · Catalogue Outside · Tickets de test enregistrés sur cet appareil</p>
     <p className="pos-connection" role="status">{online ? offlineStatus : 'Hors connexion · mode local'}</p>{storageError && <p role="alert">Sauvegarde locale impossible. Gardez cette page ouverte.</p>}
-    <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'Tickets',icon:Receipt,count:history.length}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
+    <nav className="pos-tabs" aria-label="Vues caisse">{[{name:'Produits',icon:Coffee},{name:'Tickets',icon:Receipt,count:history.length},{name:'Clients',icon:CreditCard}].map(tab => <button key={tab.name} aria-pressed={view===tab.name} className={view===tab.name?'active':''} onClick={()=>setView(tab.name)}><tab.icon size={18}/>{tab.name}{tab.count > 0 && <span>{tab.count}</span>}</button>)}</nav>
+    {!!loyaltyOutbox.length && <p className="pos-connection" role="status">{loyaltyOutbox.length} opération(s) fidélité à synchroniser. {syncError}{syncError && <button className="btn" disabled={!online} onClick={()=>setSyncAttempt(value=>value+1)}>Réessayer la synchronisation</button>}</p>}
     <div className="pos-layout">
       <section className="pos-catalogue" aria-label={view}>
+        {view === 'Clients' && <LoyaltyPanel online={online} refreshKey={crmRefresh} onSelect={client=>{setCustomerId(client.id);setCustomerName(client.name);setView('Produits')}} />}
         {view === 'Produits' && <>
           <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
           <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} style={{ '--family-color': familyColor(value, products) }} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
@@ -224,6 +266,8 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
       <aside id="pos-cart" className="pos-cart" aria-label="Panier">
         <div className="pos-cart-title"><div><small>COMMANDE EN COURS</small><h2>{editingNumber === null ? 'Nouvelle commande' : `Modifier le ticket #${editingNumber}`}</h2></div><ShoppingBag size={24}/></div>
         {editingNumber !== null && <button className="btn" onClick={clearOrder}>Annuler la modification</button>}
+        <div className="pos-loyalty"><button className="btn" onClick={()=>setView('Clients')}>{customerId ? `${customerName || 'Client fidélité rattaché'} · changer` : 'Ajouter un client fidélité'}</button>{customerId && <><button className="btn" onClick={()=>setCustomerId(null)}>Retirer le client</button><p>{earnedPoints(total,pointsStep)} points de test sur ce ticket</p></>}
+        <details><summary>Barème de test</summary><label>DT pour 1 point<input aria-label="DT pour 1 point" type="number" min="0.1" max="100" step="0.1" value={pointsStep/1000} onChange={event=>{const value=Math.round(Number(event.target.value)*1000);if(value>=100 && value<=100000)setPointsStep(value)}}/></label><small>Arrondi inférieur par ticket · récompenses à définir</small></details></div>
         <div className="pos-service">{['Sur place','À emporter'].map(value=><button key={value} aria-pressed={service===value} className={service===value?'active':''} onClick={()=>setService(value)}>{value}</button>)}</div>
         {!cart.length && <div className="pos-empty"><Coffee size={36}/><p>Prêt pour la prochaine commande.</p><small>Touchez un produit pour l’ajouter.</small></div>}
         <div className="pos-lines">{cart.map(item=><div className="pos-line" key={item.id}><div><strong>{item.name}</strong><small>{money(item.price)} / unité</small><div className="pos-quantity"><button aria-label={`Retirer un ${item.name}`} onClick={()=>change(item,-1)}><Minus size={16}/></button><span>{item.quantity}</span><button aria-label={`Ajouter un ${item.name}`} onClick={()=>change(item,1)}><Plus size={16}/></button></div></div><strong>{money(item.price*item.quantity)}</strong></div>)}</div>
@@ -235,6 +279,6 @@ export function CaisseView({ products, rankingNotice, offlineStatus }) {
     {payOpen && <div className="pos-overlay"><section className="pos-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-pay-title"><button className="pos-close" aria-label="Fermer le paiement" onClick={()=>setPayOpen(false)}><X/></button><small>ENCAISSEMENT SIMULÉ</small><h2 id="pos-pay-title">{money(total)}</h2><div className="pos-payment-types">{[{name:'Espèces',icon:Banknote},{name:'Carte',icon:CreditCard}].map(method=><button key={method.name} aria-pressed={payment===method.name} className={payment===method.name?'active':''} onClick={()=>setPayment(method.name)}><method.icon/>{method.name}</button>)}</div>
       {payment==='Espèces' && <><label className="pos-note">Montant reçu (DT)<input autoFocus inputMode="decimal" placeholder="0,000" value={received} onChange={event=>setReceived(event.target.value)}/></label><div className="pos-cash-shortcuts">{[...new Set([total,...[10000,20000,50000].filter(amount=>amount>=total)])].map(amount=><button key={amount} onClick={()=>setReceived((amount/1000).toFixed(3))}>{amount===total?'Exact':money(amount)}</button>)}</div><p role="status">{received && !canPay?'Saisissez un montant valide couvrant le total.':`Monnaie à rendre ${money(Math.max(0,cash-total))}`}</p></>}
       <button className="pos-pay" disabled={!canPay} onClick={checkout}>{editingNumber === null ? 'Valider le paiement de test' : 'Confirmer la modification'}</button></section></div>}
-    {receipt && <div className="pos-overlay"><section className="pos-dialog pos-receipt" role="dialog" aria-modal="true" aria-labelledby="pos-receipt-title"><button className="pos-close" aria-label="Fermer le ticket" onClick={()=>setReceipt(null)}><X/></button><Coffee size={30}/><h2 id="pos-receipt-title">Outside · Ticket #{receipt.number}</h2><p>TEST · {receipt.time} · {receipt.service}</p>{receipt.items.map(item=><div className="pos-receipt-line" key={item.id}><span>{item.quantity} × {item.name}</span><strong>{money(item.price*item.quantity)}</strong></div>)}{receipt.note && <p>{receipt.note}</p>}<div className="pos-total"><span>Total</span><strong>{money(receipt.total)}</strong></div><p>{receipt.payment}{receipt.payment==='Espèces' && ` · Monnaie ${money(receipt.change)}`}</p><div className="pos-ticket-actions"><button className="btn" disabled={cart.length > 0 || editingNumber !== null} onClick={() => editTicket(receipt)}><Edit2 size={16}/>Modifier le ticket</button><button className="btn" onClick={() => deleteTicket(receipt)}><Trash2 size={16}/>Supprimer le ticket</button></div>{(cart.length > 0 || editingNumber !== null) && <p>Terminez ou annulez la commande en cours pour modifier un ticket.</p>}<button className="pos-pay" onClick={()=>setReceipt(null)}>Retour à la caisse</button></section></div>}
+    {receipt && <div className="pos-overlay"><section className="pos-dialog pos-receipt" role="dialog" aria-modal="true" aria-labelledby="pos-receipt-title"><button className="pos-close" aria-label="Fermer le ticket" onClick={()=>setReceipt(null)}><X/></button><img className="pos-receipt-logo" src={outsideSymbol} alt="Outside"/><h2 id="pos-receipt-title">Outside · Ticket #{receipt.number}</h2><p>{receipt.customerId ? `${earnedPoints(receipt.total,receipt.pointsStep)} points de test · client rattaché` : 'Sans client fidélité'}</p><p>TEST · {receipt.time} · {receipt.service}</p>{receipt.items.map(item=><div className="pos-receipt-line" key={item.id}><span>{item.quantity} × {item.name}</span><strong>{money(item.price*item.quantity)}</strong></div>)}{receipt.note && <p>{receipt.note}</p>}<div className="pos-total"><span>Total</span><strong>{money(receipt.total)}</strong></div><p>{receipt.payment}{receipt.payment==='Espèces' && ` · Monnaie ${money(receipt.change)}`}</p><div className="pos-ticket-actions"><button className="btn" disabled={cart.length > 0 || editingNumber !== null} onClick={() => editTicket(receipt)}><Edit2 size={16}/>Modifier le ticket</button><button className="btn" onClick={() => deleteTicket(receipt)}><Trash2 size={16}/>Supprimer le ticket</button></div>{(cart.length > 0 || editingNumber !== null) && <p>Terminez ou annulez la commande en cours pour modifier un ticket.</p>}<button className="pos-pay" onClick={()=>setReceipt(null)}>Retour à la caisse</button></section></div>}
   </div>
 }
