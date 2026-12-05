@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Coffee, Search, ShoppingBag, Clock, Receipt, Plus, Minus, X, Banknote, CreditCard, Trash2 } from 'lucide-react'
 import './Caisse.css'
 import { supabase } from '../lib/supabase'
+import { buildProductAliasMap } from '../lib/productAliases'
+import { rankProducts } from '../lib/caisseRanking'
+import { format, parseISO, subDays } from 'date-fns'
 
 const money = value => `${(value / 1000).toLocaleString('fr-TN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} DT`
 
@@ -10,6 +13,7 @@ export default function Caisse() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [rankingNotice, setRankingNotice] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -32,12 +36,40 @@ export default function Caisse() {
         if (rows.some(product => !product.id_produit) || new Set(rows.map(product => product.id_produit)).size !== rows.length) {
           throw new Error('Identifiants du catalogue invalides')
         }
-        setProducts(rows.map(product => ({
+        const catalogue = rows.map(product => ({
           id: product.id_produit,
           name: product.nom_produit || product.id_produit || 'Produit sans nom',
           category: product.famille?.trim() || 'Autres',
           price: product.prix == null ? null : Math.round(Number(product.prix) * 1000),
-        })))
+        }))
+        let sorted = catalogue
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tunis', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+        const part = name => parts.find(value => value.type === name).value
+        const dateTo = `${part('year')}-${part('month')}-${part('day')}`
+        const dateFrom = format(subDays(parseISO(dateTo), 6), 'yyyy-MM-dd')
+        try {
+          const { data: aliases, error: aliasError } = await supabase.from('produit_aliases')
+            .select('alias,nom_produit,actif').eq('actif', true)
+          if (aliasError) throw aliasError
+          const sales = []
+          let salesOffset = 0
+          while (true) {
+            const { data, error: salesError } = await supabase.from('transaction_line')
+              .select('produit,qte,numtable,date_vente').gte('date_vente', dateFrom).lte('date_vente', dateTo)
+              .order('line_id').range(salesOffset, salesOffset + 499)
+            if (salesError) throw salesError
+            if (cancelled) return
+            sales.push(...(data || []))
+            if (!data || data.length < 500) break
+            salesOffset += 500
+          }
+          sorted = rankProducts(catalogue, sales, buildProductAliasMap(aliases || []))
+          if (!cancelled) setRankingNotice(`Les plus vendus du ${dateFrom.split('-').reverse().join('/')} au ${dateTo.split('-').reverse().join('/')} · quantités chargées`)
+        } catch (_) {
+          sorted = [...catalogue].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+          if (!cancelled) setRankingNotice('Classement des ventes indisponible · ordre alphabétique')
+        }
+        if (!cancelled) setProducts(sorted)
       } catch (_) {
         if (!cancelled) setError('Impossible de charger le catalogue Outside.')
       } finally {
@@ -51,10 +83,10 @@ export default function Caisse() {
   if (loading) return <div className="pos-page" role="status">Chargement du catalogue Outside…</div>
   if (error) return <div className="pos-page"><p role="alert">{error}</p><button className="btn btn-primary" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></div>
   if (!products.length) return <div className="pos-page">Aucun produit actif dans le catalogue Outside.</div>
-  return <CaisseView products={products} />
+  return <CaisseView products={products} rankingNotice={rankingNotice} />
 }
 
-export function CaisseView({ products }) {
+export function CaisseView({ products, rankingNotice }) {
   const [cart, setCart] = useState([])
   const [category, setCategory] = useState('Tous')
   const [search, setSearch] = useState('')
@@ -136,6 +168,7 @@ export function CaisseView({ products }) {
         {view === 'Produits' && <>
           <div className="pos-search"><Search size={20}/><input aria-label="Rechercher un produit" placeholder="Un café, une boisson, un cookie…" value={search} onChange={event=>setSearch(event.target.value)}/>{search && <button aria-label="Effacer la recherche" onClick={()=>setSearch('')}><X size={18}/></button>}</div>
           <div className="pos-categories">{['Tous', ...Array.from(new Set(products.map(product => product.category))).sort()].map(value=><button key={value} aria-pressed={category===value} className={category===value?'active':''} onClick={()=>setCategory(value)}>{value}</button>)}</div>
+          <p className="pos-notice" role="status">{rankingNotice}</p>
           <div className="pos-products">{visible.map(product=>{const quantity=cart.find(item=>item.id===product.id)?.quantity; return <button className={`pos-product ${product.category==='COOKIESIDE'?'cookie':product.category.includes('HOT') || product.category==='CLASSIC COFFEE'?'coffee':'fresh'}`} key={product.id} disabled={!Number.isSafeInteger(product.price) || product.price <= 0} onClick={()=>change(product,1)}>
             <div className="pos-product-top"><span>{product.category}</span>{quantity ? <b>{quantity}</b> : <Plus size={19}/>}</div>
             <strong>{product.name}</strong><span className="pos-price">{Number.isSafeInteger(product.price) && product.price > 0 ? money(product.price) : 'Prix à renseigner'}</span>
