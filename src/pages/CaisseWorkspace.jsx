@@ -5,9 +5,11 @@ import { Spinner } from '../components/UI'
 import { OFFLINE_ACCESS } from '../lib/caisseOffline'
 import Caisse from './Caisse'
 import './CaisseWorkspace.css'
+import CaisseAccounts from './CaisseAccounts'
 
 export function CaisseWorkspace({ offline = false }) {
   const { profile, signOut } = useAuth()
+  const [accountsOpen, setAccountsOpen] = useState(false)
   const [locked, setLocked] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState('')
@@ -32,7 +34,8 @@ export function CaisseWorkspace({ offline = false }) {
   if (locked) return <CaisseOfflineBlocked />
   return <div className="caisse-workspace">
     <Caisse />
-    <footer className="caisse-session-tools"><span>{offline ? 'Session locale · hors connexion' : `Session de caisse · ${profile?.name || 'Outside'}`}</span><button className="btn" disabled={leaving} onClick={leave}>{offline ? 'Verrouiller la caisse' : 'Se déconnecter'}</button>{error && <p role="alert">{error}</p>}</footer>
+    {accountsOpen && profile?.role === 'admin' && <CaisseAccounts onClose={()=>setAccountsOpen(false)}/>}
+    <footer className="caisse-session-tools"><span>{offline ? 'Session locale · hors connexion' : `Session de caisse · ${profile?.name || 'Outside'}`}</span>{!offline && profile?.role === 'admin' && <button className="btn" onClick={()=>setAccountsOpen(true)}>Comptes caisse</button>}<button className="btn" disabled={leaving} onClick={leave}>{offline ? 'Verrouiller la caisse' : 'Se déconnecter'}</button>{error && <p role="alert">{error}</p>}</footer>
   </div>
 }
 export function CaisseOfflineBlocked() {
@@ -47,6 +50,6 @@ export default function CaisseAccess() {
   const { user, profile, loading, signOut } = useAuth()
   if (loading) return <Spinner size={32}/>
   if (!user) return <Navigate to="/caisse/connexion" replace/>
-  if (!hasRole(profile, 'barista') || profile?.actif === false) return <div className="caisse-access-message"><h1>Outside · Caisse</h1><p role="alert">Compte non autorisé.</p><button className="btn" onClick={signOut}>Se déconnecter</button></div>
+  if ((!hasRole(profile, 'barista') && profile?.role !== 'cashier') || profile?.actif === false) return <div className="caisse-access-message"><h1>Outside · Caisse</h1><p role="alert">Compte non autorisé.</p><button className="btn" onClick={signOut}>Se déconnecter</button></div>
   return <CaisseWorkspace />
 }

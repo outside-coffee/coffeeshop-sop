@@ -51,6 +51,11 @@ export function AuthProvider({ children }) {
     return { user: data?.user || null, error: await functionError(error, data) }
   }
 
+  async function createCaisseAccount(shift,pin) {
+    const {data,error}=await supabase.functions.invoke('manage-team-user',{body:{action:'create-caisse',shift,pin}})
+    return {user:data?.user || null,error:await functionError(error,data)}
+  }
+
   async function resetUserPin(userId, pin) {
     const { data, error } = await supabase.functions.invoke('manage-team-user', {
       body: { action: 'reset-pin', userId, pin },
@@ -71,7 +76,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, signUpWithPin, resetUserPin, deleteTeamUser, fetchProfile }}>
+    <AuthContext.Provider value={{ user, profile, loading, signIn, signOut, signUpWithPin, createCaisseAccount, resetUserPin, deleteTeamUser, fetchProfile }}>
       {children}
     </AuthContext.Provider>
   )

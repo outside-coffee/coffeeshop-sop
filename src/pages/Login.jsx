@@ -26,10 +26,10 @@ export default function LoginPage({ employee = false, caisse = false }) {
     supabase
       .rpc('list_login_profiles')
       .then(({ data }) => {
-        setProfiles(data || [])
+        setProfiles((data || []).filter(p=>caisse || p.role!=='cashier'))
         setLoadingProfiles(false)
       })
-  }, [])
+  }, [caisse])
 
   // Étape 1 — sélectionner un profil dans la liste
   function handleSelect(e) {

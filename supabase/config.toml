@@ -6,3 +6,6 @@ verify_jwt = true
 # Authenticates with the unguessable customer token, never the public card code.
 [functions.customer-wallet]
 verify_jwt = false
+
+[functions.setup-caisse-accounts]
+verify_jwt = true
