@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react'
+import PurchaseBatchForm from './PurchaseBatchForm'
+import { StockInvoiceInput } from '../components/StockInvoice'
+import { usePurchaseSubmission } from '../hooks/usePurchaseSubmission'
 import { Spinner } from '../components/UI'
 import StockFormatQuantity from '../components/StockFormatQuantity'
 import { useStockCatalog, formatsFor, quantityDraft, quantityPayload, stockToday, fetchInventoryDate, useStockSubmission } from '../lib/stockEntryData'
 
-export function PurchaseEntryForm({ entry, onSaved }) {
+export function PurchaseEntryForm(props) { return props.entry ? <PurchaseEntryEditForm {...props}/> : <PurchaseBatchForm/> }
+
+function PurchaseEntryEditForm({ entry, onSaved }) {
   const catalog=useStockCatalog()
   const [form,setForm]=useState({item:entry?.item_id || '',price:entry?.price ?? '',supplier:entry?.supplier || '',date:entry?.date || stockToday()})
+  const [file,setFile]=useState(null)
   const [quantity,setQuantity]=useState(()=>quantityDraft(entry))
   const [query,setQuery]=useState(''), [validation,setValidation]=useState(''), [saved,setSaved]=useState(false)
-  const submission=useStockSubmission('save_employee_purchase_formats',async()=>{
+  const submission=usePurchaseSubmission('save_employee_purchase_entry',async()=>{
     if(onSaved) {onSaved();return}
     setForm({item:'',price:'',supplier:'',date:stockToday()});setQuantity(quantityDraft());setQuery('');setSaved(true)
   })
@@ -18,7 +24,7 @@ export function PurchaseEntryForm({ entry, onSaved }) {
     event.preventDefault();setValidation('')
     const payload=quantityPayload(quantity,formats)
     if(!item || !payload.valid || payload.total<=0 || form.price==='' || !Number.isFinite(Number(form.price)) || Number(form.price)<0 || !form.date) {setValidation('Choisissez un article, une quantité positive et un montant total valide.');return}
-    await submission.submit({p_item_id:item.id,p_counts:payload.counts,p_loose:payload.loose,p_prix:Number(form.price),p_fournisseur:form.supplier.trim() || null,p_date:form.date,p_entry_id:entry?.id || null,p_revision:entry?.revision ?? null})
+    await submission.submit({p_item_id:item.id,p_counts:payload.counts,p_loose:payload.loose,p_prix:Number(form.price),p_fournisseur:form.supplier.trim() || null,p_date:form.date,p_entry_id:entry?.id || null,p_revision:entry?.revision ?? null,p_invoice:entry?.invoice || null},file)
   }
   if(catalog.loading) return <Spinner/>
   if(catalog.error) return <p role="alert">{catalog.error} <button onClick={catalog.retry}>Réessayer</button></p>
@@ -32,6 +38,7 @@ export function PurchaseEntryForm({ entry, onSaved }) {
       <label htmlFor="purchase-price">Montant total payé (DT)</label><input required id="purchase-price" className="form-input" type="number" min="0" step="0.001" value={form.price} onChange={e=>setForm({...form,price:e.target.value})}/>
       <label htmlFor="purchase-date">Date de réception</label><input required id="purchase-date" className="form-input" type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/>
       <label htmlFor="purchase-supplier">Fournisseur (facultatif)</label><input id="purchase-supplier" className="form-input" maxLength={200} value={form.supplier} onChange={e=>setForm({...form,supplier:e.target.value})}/>
+      <StockInvoiceInput file={file} onChange={setFile} existing={entry?.invoice} disabled={submission.saving || submission.uncertain}/>
     </fieldset>
     <button className="btn btn-primary" disabled={submission.saving}>{submission.saving?'Enregistrement…':submission.uncertain?'Réessayer le même achat':entry?'Enregistrer la modification':'Enregistrer l’achat'}</button>
   </form>

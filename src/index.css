@@ -640,3 +640,13 @@ tr:hover td { background: var(--outside-cream); }
 .stock-entry-review table { min-width:850px; }
 .stock-review-editor { margin-top:24px;padding-top:16px;border-top:2px solid var(--outside-cream2); }
 @media(max-width:480px) { .employee-entry { padding:12px; }.employee-entry nav { gap:5px; }.employee-entry nav a { padding:14px 5px;font-size:.8rem; }.stock-counter { gap:3px; }.stock-counter input { width:64px; }.stock-counter button { width:36px; } }
+.stock-material-picker { max-height:250px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;padding:4px; }
+.purchase-entry .stock-material-option { display:flex;align-items:center;gap:10px;padding:12px;margin:0;border:1px solid var(--outside-cream2);border-radius:12px;cursor:pointer; }
+.purchase-entry .stock-material-option:has(input:checked) { border-color:var(--outside-orange);background:var(--outside-cream); }
+.purchase-entry .stock-material-option input { width:22px;height:22px;min-height:22px;accent-color:var(--outside-orange);flex-shrink:0; }
+.stock-purchase-line-header { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.stock-purchase-total { padding:16px;background:var(--outside-cream);border-radius:12px;font-size:1.15rem;font-weight:800;text-align:right; }
+.stock-invoice-input { border-top:1px solid var(--outside-cream2);margin-top:20px; }
+.stock-invoice-input input[type=file] { max-width:100%;padding:12px; }
+.stock-invoice-input p { overflow-wrap:anywhere; }
+.stock-invoice-link { display:inline-flex;flex-direction:column;gap:6px; }
