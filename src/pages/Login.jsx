@@ -5,8 +5,8 @@ import { supabase } from '../lib/supabase'
 import { Spinner } from '../components/UI'
 import outsideSignature from '../assets/outside-signature.png'
 
-export default function LoginPage({ employee = false, caisse = false }) {
-  const destination = caisse ? '/caisse' : employee ? '/employes/importation' : '/'
+export default function LoginPage({ employee = false, caisse = false, saisie = false }) {
+  const destination = caisse ? '/caisse' : saisie ? '/employes/achats' : employee ? '/employes/importation' : '/'
   const { signIn } = useAuth()
   const navigate   = useNavigate()
 
@@ -103,7 +103,7 @@ export default function LoginPage({ employee = false, caisse = false }) {
 
         <h2>{caisse ? 'Connexion caisse' : employee ? 'Espace employés' : 'Connexion'}</h2>
         {caisse && <p>Choisissez votre profil pour ouvrir la caisse Outside. Mode test · tickets, clients et fidélité.</p>}
-        {employee && <p>Connecte-toi pour importer les ventes de la caisse.</p>}
+        {employee && <p>{saisie ? 'Connecte-toi pour saisir les achats et compter le stock.' : 'Connecte-toi pour importer les ventes de la caisse.'}</p>}
         {!caisse && <p><Link to={employee ? '/login' : '/employes/connexion'}>{employee ? 'Accès gestion' : 'Espace employés — Importation'}</Link></p>}
         {/* ÉTAPE 1 — SÉLECTION PROFIL */}
         {step === 'select' && (

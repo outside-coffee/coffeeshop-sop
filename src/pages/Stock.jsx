@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth, hasRole } from '../hooks/useAuth'
 import { Spinner, Modal } from '../components/UI'
@@ -20,10 +20,11 @@ function periodeHebdo(d = new Date()) {
 function periodeMensuel(d = new Date()) { return format(d,'yyyy-MM') }
 const norm = s => s?.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()||''
 
-export default function Stock() {
+export default function Stock({ mode }) {
   const { profile } = useAuth()
   const isManager   = hasRole(profile, 'manager')
   const [tab, setTab] = useState('dashboard')
+  if (mode) return <><div className="page-header"><h1 className="page-title">{mode === 'achats' ? 'Achats' : 'Inventaire'}</h1><p className="page-subtitle">{mode === 'achats' ? 'Enregistrer un achat reçu en stock.' : 'Compter les articles et saisir les quantités présentes.'}</p></div><div className="page-content stock-entry">{mode === 'achats' ? <TabMouvements isManager={isManager} profile={profile} purchasesOnly /> : <TabInventaire isManager={isManager} profile={profile} simple />}</div></>
   return (
     <>
       <div className="page-header"><h1 className="page-title">Stock</h1></div>
@@ -214,7 +215,7 @@ function TabDashboard() {
 }
 
 // ── MOUVEMENTS ────────────────────────────────────────────────────────────
-function TabMouvements({ isManager, profile }) {
+function TabMouvements({ isManager, profile, purchasesOnly = false }) {
   const [items, setItems]         = useState([])
   const [formats, setFormats]     = useState({})
   const [mouvements, setMouvements] = useState([])
@@ -242,7 +243,7 @@ function TabMouvements({ isManager, profile }) {
 
     const all = [
       ...(mvt||[]).map(m=>({...m, _type:'reception', _date: m.created_at, _name: m.stock_items?.name, _unit: m.stock_items?.unit })),
-      ...(pertes||[]).map(p=>({...p, _type:'perte', _date: p.date_perte+'T00:00:00', _name: p.item_name, _unit: p.unite })),
+      ...(purchasesOnly ? [] : pertes||[]).map(p=>({...p, _type:'perte', _date: p.date_perte+'T00:00:00', _name: p.item_name, _unit: p.unite })),
     ].sort((a,b)=> new Date(b._date) - new Date(a._date))
 
     setItems(si||[])
@@ -275,7 +276,11 @@ function TabMouvements({ isManager, profile }) {
     await loadData()
   }
 
+  const receptionLock = useRef(false)
   async function saveReception(form) {
+    if (receptionLock.current) return
+    receptionLock.current = true
+    try {
     const {item,qty,prix,fournisseur,note,factureFile} = form
     setSaving(true)
     let facture_url = null
@@ -283,7 +288,7 @@ function TabMouvements({ isManager, profile }) {
       const ext  = factureFile.name.split('.').pop()
       const path = `receptions/${item.id}_${Date.now()}.${ext}`
       const { data, error: uploadErr } = await supabase.storage.from('factures').upload(path, factureFile)
-      if (uploadErr) { alert('Erreur upload facture: '+uploadErr.message) }
+      if (uploadErr) throw uploadErr
       if (data) facture_url = data.path
     }
     const { error: mvtError } = await supabase.rpc('record_stock_reception', {
@@ -292,7 +297,10 @@ function TabMouvements({ isManager, profile }) {
       p_created_at:form.date_reception+'T12:00:00',
     })
     if (mvtError) { alert('Erreur mouvement: '+mvtError.message); setSaving(false); return }
-    await loadData(); setSaving(false); setModal(null)
+    setModal(null)
+    await loadData()
+    } catch (error) { alert('Achat non enregistré : '+error.message) }
+    finally { receptionLock.current = false; setSaving(false) }
   }
 
   async function savePerte({item,qte,motif,motif_detail,date_perte}) {
@@ -310,8 +318,8 @@ function TabMouvements({ isManager, profile }) {
       {/* ACTIONS + FILTRES */}
       {isManager && (
         <div style={{display:'flex',gap:6,marginBottom:'0.75rem'}}>
-          <button className="btn btn-primary" style={{flex:1}} onClick={()=>setModal('reception')}><ShoppingCart size={15}/> + Réception</button>
-          <button className="btn" style={{flex:1,background:'var(--danger)',color:'white',border:'none',borderRadius:'var(--radius-md)',padding:'8px',fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:6}} onClick={()=>setModal('perte')}><TrendingDown size={15}/> − Perte</button>
+          <button className="btn btn-primary" style={{flex:1}} onClick={()=>setModal('reception')}><ShoppingCart size={15}/> {purchasesOnly ? 'Saisir un achat' : '+ Réception'}</button>
+          {!purchasesOnly && <button className="btn" style={{flex:1,background:'var(--danger)',color:'white',border:'none',borderRadius:'var(--radius-md)',padding:'8px',fontWeight:700,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:6}} onClick={()=>setModal('perte')}><TrendingDown size={15}/> − Perte</button>}
         </div>
       )}
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginBottom:'1rem'}}>
@@ -438,7 +446,7 @@ return (
 }
 
 // ── INVENTAIRE ────────────────────────────────────────────────────────────
-function TabInventaire({ isManager, profile }) {
+export function TabInventaire({ isManager, profile, simple = false }) {
   const [items, setItems]           = useState([])
   const [inv, setInv]               = useState({})
   const [stockCalc, setStockCalc]   = useState({})
@@ -448,6 +456,11 @@ function TabInventaire({ isManager, profile }) {
   const [calcLoading, setCalcLoading] = useState(false)
   const [saving, setSaving]         = useState(false)
   const [saved, setSaved]           = useState(false)
+  const [search, setSearch] = useState('')
+  const [dirty, setDirty] = useState(new Set())
+  const [error, setError] = useState('')
+  const saveLock = useRef(false)
+  const [ready,setReady] = useState(false)
 
   const periode  = typeInv==='hebdo' ? periodeHebdo(periodeDate) : periodeMensuel(periodeDate)
   const dateFrom = typeInv==='hebdo'
@@ -459,22 +472,25 @@ function TabInventaire({ isManager, profile }) {
 
   useEffect(()=>{ load() },[periode])
   async function load() {
+    setReady(false)
     setLoading(true)
     const prevPeriode = typeInv==='hebdo'
       ? periodeHebdo(subWeeks(periodeDate,1))
       : periodeMensuel(new Date(periodeDate.getFullYear(),periodeDate.getMonth()-1))
 
-    const [
-      {data:si},{data:existing},{data:prevInv},{data:fmtData},{data:mvt},{data:pertes},{data:mpActif}
-    ] = await Promise.all([
+    const results = await Promise.all([
       supabase.from('stock_items').select('*').eq('active',true).order('category').order('name'),
       supabase.from('stock_inventaires').select('*').eq('periode',periode).eq('periode_type',typeInv),
       supabase.from('stock_inventaires').select('item_name,qte_physique').eq('periode',prevPeriode).eq('periode_type',typeInv),
       supabase.from('matiere_formats').select('*').eq('actif',true).order('poids'),
-      supabase.from('stock_movements').select('item_id,qty').eq('type','reception').gte('created_at',dateFrom),
-      supabase.from('stock_pertes').select('item_name,qte').gte('date_perte',dateFrom),
+      supabase.from('stock_movements').select('item_id,qty').eq('type','reception').gte('created_at',dateFrom).lte('created_at',dateTo+'T23:59:59'),
+      supabase.from('stock_pertes').select('item_name,qte').gte('date_perte',dateFrom).lte('date_perte',dateTo),
       supabase.from('matiere_premiere').select('matiere').eq('actif',true),
     ])
+
+    const loadError = results.find(result=>result.error)?.error
+    if (loadError) { setError('Impossible de charger l’inventaire. Réessayez.'); setLoading(false); return }
+    const [{data:si},{data:existing},{data:prevInv},{data:fmtData},{data:mvt},{data:pertes},{data:mpActif}] = results
 
     const fmtMap={}
     for (const f of (fmtData||[])) { const k=norm(f.matiere); if(!fmtMap[k])fmtMap[k]=[]; fmtMap[k].push(f) }
@@ -512,15 +528,17 @@ function TabInventaire({ isManager, profile }) {
 
     setItems(enriched)
     setInv(invMap)
+    setDirty(new Set())
     setLoading(false)
     setCalcLoading(true)
     calcConso(enriched)
   }
 
   async function calcConso(enriched) {
-    const {data:consoData} = await supabase
+    const {data:consoData,error:consoError} = await supabase
       .from('v_conso_theorique').select('matiere,qte_theo')
       .gte('date_vente',dateFrom).lte('date_vente',dateTo)
+    if (consoError) { setError('Calcul indisponible. Réessayez avant d’enregistrer.'); setCalcLoading(false); return }
     const consoMap={}
     for (const row of (consoData||[])) { const k=norm(row.matiere); consoMap[k]=(consoMap[k]||0)+parseFloat(row.qte_theo||0) }
     const calc={}
@@ -530,12 +548,15 @@ function TabInventaire({ isManager, profile }) {
       calc[item.name]={conso:parseFloat(conso.toFixed(2)),hasCompo,stockCalc:Math.max(0,item.debut+item.receptions-conso-item.perdus)}
     }
     setStockCalc(calc)
+    setReady(true)
     setCalcLoading(false)
   }
 
-  function setQty(name, val) { setInv(p=>({...p,[name]:{...(p[name]||{}),qty_native:val}})) }
+  function setQty(name, val) { setDirty(p=>new Set(p).add(name)); setSaved(false); setInv(p=>({...p,[name]:{...(p[name]||{}),qty_native:val}})) }
 
   function setFormatQty(name, fmtId, nb, item) {
+    setDirty(p=>new Set(p).add(name))
+    setSaved(false)
     setInv(p=>{
       const cur=p[name]||{qty_native:'',qty_formats:{}}
       const newFmts={...cur.qty_formats,[fmtId]:nb}
@@ -550,26 +571,28 @@ function TabInventaire({ isManager, profile }) {
   }
 
   async function saveInventaire() {
-    setSaving(true)
-    for (const item of items) {
-      const entry = inv[item.name]
-      if (!entry) continue
-      // Accepter 0 et les valeurs numériques, rejeter seulement undefined/''
-      const qte = entry.qty_native
-      if (qte===undefined||qte==='') continue
-      const calc=stockCalc[item.name]
-      const theo=calc?.stockCalc??(item.debut+item.receptions-item.perdus)
-      await supabase.from('stock_inventaires').upsert({
-        item_name:item.name,periode,periode_type:typeInv,
-        date_inventaire:format(periodeDate,'yyyy-MM-dd'),
-        qte_physique:parseFloat(qte),qte_theorique:parseFloat(theo.toFixed(2)),
-        ecart:parseFloat((parseFloat(qte)-theo).toFixed(2)),created_by:profile?.id,
-      },{onConflict:'item_name,periode,periode_type'})
-      await supabase.from('stock_items').update({current_qty:parseFloat(qte),updated_at:new Date().toISOString()}).eq('id',item.id)
+    if (saveLock.current || !ready) return
+    const entries = items.filter(item=>dirty.has(item.name) && inv[item.name]?.qty_native !== '').map(item=>({
+      item_id:item.id,
+      qty:Number(inv[item.name].qty_native),
+      theoretical:stockCalc[item.name]?.stockCalc ?? (item.debut+item.receptions-item.perdus),
+    }))
+    if (!entries.length) return
+    if (entries.some(entry=>!Number.isFinite(entry.qty) || entry.qty < 0)) {
+      setError('Saisissez des quantités positives ou zéro.'); return
     }
-    setSaving(false); setSaved(true)
-    setTimeout(()=>setSaved(false),2500)
-    load()
+    saveLock.current = true
+    setSaving(true); setError('')
+    try {
+      const { error: saveError } = await supabase.rpc('save_stock_inventory', {
+        p_entries:entries, p_periode:periode, p_periode_type:typeInv,
+        p_date:format(periodeDate,'yyyy-MM-dd'),
+      })
+      if (saveError) throw saveError
+      setSaved(true)
+      await load()
+    } catch (saveError) { setError('Inventaire non enregistré : '+saveError.message) }
+    finally { saveLock.current = false; setSaving(false) }
   }
 
   const nbSaisis=Object.values(inv).filter(v=>v.qty_native!==''&&v.qty_native!==undefined).length
@@ -582,28 +605,31 @@ function TabInventaire({ isManager, profile }) {
           <div style={{fontSize:'0.75rem',fontWeight:700,color:'var(--outside-dark)'}}>Inventaire hebdomadaire</div>
         </div>
         <div style={{display:'flex',gap:4,alignItems:'center',flexWrap:'wrap'}}>
-          <button className="btn btn-ghost btn-sm" onClick={()=>setPeriodeDate(d=>subWeeks(d,1))}>←</button>
+          <button className="btn btn-ghost btn-sm" disabled={saving} onClick={()=>{if(!dirty.size || window.confirm('Quitter la saisie non enregistrée ?')) setPeriodeDate(d=>subWeeks(d,1))}}>←</button>
           <div style={{textAlign:'center',minWidth:140}}>
             <div style={{fontWeight:800,fontSize:'0.82rem'}}>{periode}</div>
             <div style={{fontSize:'0.65rem',color:'var(--muted)',fontWeight:600}}>
               {format(startOfWeek(periodeDate,{weekStartsOn:1}),'d MMM',{locale:fr})} → {format(new Date(startOfWeek(periodeDate,{weekStartsOn:1}).getTime()+6*24*60*60*1000),'d MMM yyyy',{locale:fr})}
             </div>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={()=>setPeriodeDate(d=>subWeeks(d,-1))}>→</button>
+          <button className="btn btn-ghost btn-sm" disabled={saving} onClick={()=>{if(!dirty.size || window.confirm('Quitter la saisie non enregistrée ?')) setPeriodeDate(d=>subWeeks(d,-1))}}>→</button>
           <input type="date" className="form-input"
             value={format(periodeDate,'yyyy-MM-dd')}
-            onChange={e=>{ if(e.target.value) setPeriodeDate(new Date(e.target.value+'T12:00:00')) }}
+            onChange={e=>{ if(e.target.value && (!dirty.size || window.confirm('Quitter la saisie non enregistrée ?'))) setPeriodeDate(new Date(e.target.value+'T12:00:00')) }}
             style={{fontSize:'0.78rem',width:130,marginLeft:4}}
             title="Choisir une date dans la semaine"/>
         </div>
         <div style={{marginLeft:'auto',display:'flex',gap:8,alignItems:'center'}}>
           {nbSaisis>0 && <span style={{fontSize:'0.72rem',color:'var(--outside-green)',fontWeight:700}}>{nbSaisis} article{nbSaisis>1?'s':''} saisi{nbSaisis>1?'s':''}</span>}
-          {isManager && <button className="btn btn-primary btn-sm" disabled={saving||nbSaisis===0} onClick={saveInventaire}>
+          {isManager && <button className="btn btn-primary btn-sm" disabled={saving||!ready||dirty.size===0} onClick={saveInventaire}>
             {saving?<Spinner size={14}/>:saved?'✓ Sauvegardé':<><Save size={13}/> Sauvegarder</>}
           </button>}
         </div>
       </div>
 
+      {error && <p role="alert">{error} <button className="btn" onClick={load}>Réessayer</button></p>}
+      {saved && <p role="status">Inventaire enregistré.</p>}
+      {simple && <><label className="form-label" htmlFor="inventory-search">Rechercher un article</label><input id="inventory-search" className="form-input" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Lait, café, gobelets…"/><p>Laissez vide un article non compté. Saisissez 0 si le stock est épuisé.</p></>}
       {/* DATE DERNIER INVENTAIRE */}
       {Object.keys(inv).length > 0 && (() => {
         const dates = Object.values(inv).filter(v=>v.qty_native!==undefined&&v.qty_native!=='')
@@ -621,7 +647,7 @@ function TabInventaire({ isManager, profile }) {
 
       {loading ? <div style={{display:'flex',justifyContent:'center',padding:'3rem'}}><Spinner size={24}/></div> : (
         <div className="card">
-{items.map((item,idx)=>{
+{items.filter(item=>!simple || norm(item.name).includes(norm(search))).map((item,idx)=>{
             const qty      = inv[item.name]?.qty_native??''
             const calc     = stockCalc[item.name]
             const stCalc   = calc ? calc.stockCalc : (item.debut+item.receptions-item.perdus)
@@ -631,6 +657,7 @@ function TabInventaire({ isManager, profile }) {
             const isNewCat = idx===0 || items[idx-1].category!==item.category
             const ecartColor = ecart===null ? 'var(--outside-cream2)' : Math.abs(ecart)<1 ? '#27AE60' : ecart<0 ? '#E74C3C' : '#E67E22'
 
+            if (simple) return <div key={item.id} className="inventory-entry-row"><label htmlFor={'count-'+item.id}><strong>{item.name}</strong><span>{item.category} · {item.unit}</span></label><input id={'count-'+item.id} className="form-input" type="number" min="0" step="any" inputMode="decimal" disabled={saving || !isManager} value={qty} placeholder="À compter" onChange={e=>setQty(item.name,e.target.value)}/></div>
             return (
               <div key={item.id}>
                 {/* SÉPARATEUR CATÉGORIE */}
@@ -741,8 +768,8 @@ function ReceptionModal({items,formats,fetchFormats,onClose,onSave,saving}) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Nouvelle réception"
-      footer={<><button className="btn btn-outline" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={!form.item||!form.qty||saving} onClick={()=>onSave(form)}>{saving?<Spinner size={16}/>:<Save size={15}/>} Enregistrer</button></>}>
+    <Modal open onClose={saving ? ()=>{} : onClose} title="Saisir un achat reçu"
+      footer={<><button className="btn btn-outline" disabled={saving} onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={!form.item||!Number.isFinite(Number(form.qty))||Number(form.qty)<=0||!Number.isFinite(Number(form.prix))||Number(form.prix)<0||!form.date_reception||saving} onClick={()=>onSave(form)}>{saving?<Spinner size={16}/>:<Save size={15}/>} Enregistrer</button></>}>
 
       <div className="form-group"><label className="form-label">Article</label>
         <select className="form-select" value={form.item?.id||''} onChange={e=>{const val=e.target.value;const it=items.find(i=>String(i.id)===String(val));set('item',it||null)}}>
@@ -778,7 +805,7 @@ function ReceptionModal({items,formats,fetchFormats,onClose,onSave,saving}) {
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.75rem'}}>
           <div className="form-group"><label className="form-label">Quantité ({form.item?.unit||''})</label>
             <input className="form-input" type="number" inputMode="decimal" value={form.qty} onChange={e=>set('qty',e.target.value)}/></div>
-          <div className="form-group"><label className="form-label">Prix (DT)</label>
+          <div className="form-group"><label className="form-label">Montant total payé (DT)</label>
             <input className="form-input" type="number" step="0.01" value={form.prix} onChange={e=>set('prix',e.target.value)}/></div>
         </div>
       )}
@@ -788,7 +815,7 @@ function ReceptionModal({items,formats,fetchFormats,onClose,onSave,saving}) {
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0.75rem'}}>
           <div className="form-group"><label className="form-label">Qté totale ({form.item?.unit||''})</label>
             <input className="form-input" type="number" inputMode="decimal" value={form.qty} onChange={e=>set('qty',e.target.value)}/></div>
-          <div className="form-group"><label className="form-label">Prix total (DT)</label>
+          <div className="form-group"><label className="form-label">Montant total payé (DT)</label>
             <input className="form-input" type="number" step="0.01" value={form.prix} onChange={e=>set('prix',e.target.value)}/></div>
         </div>
       )}
