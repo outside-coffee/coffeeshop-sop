@@ -618,3 +618,25 @@ tr:hover td { background: var(--outside-cream); }
 .purchase-entry input,.purchase-entry select { min-height:50px; font-size:1rem; }
 .purchase-entry > button { width:100%; min-height:54px; margin-top:24px; font-size:1rem; }
 .entry-success { padding:16px; background:#e4f2e9; border-radius:12px; color:#15563e; }
+
+.employee-entry { max-width:1100px; }
+.employee-entry nav { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.employee-entry nav a { display:flex;align-items:center;justify-content:center; }
+.stock-count-card { border:1px solid var(--outside-cream2);border-radius:16px;padding:16px;margin:16px 0; }
+.stock-count-card h2 { font-size:1.15rem; }
+.stock-format-line { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--outside-cream2); }
+.purchase-entry .stock-format-line label { margin:0; }
+.stock-format-line label span { display:block;font-size:.8rem;color:var(--muted);margin-top:4px; }
+.stock-counter { display:flex;align-items:center;gap:6px; }
+.stock-counter input { width:80px;text-align:center;border:1px solid var(--outside-cream2);border-radius:8px; }
+.stock-counter button { width:42px;min-height:48px;border:0;border-radius:10px;background:var(--outside-cream);font-size:1.3rem; }
+.stock-format-quantity details { margin-top:16px; }
+.stock-format-quantity summary { cursor:pointer;min-height:36px; }
+.stock-quantity-total { text-align:right;font-weight:800;margin-top:12px;color:var(--outside-dark); }
+.stock-entry-hint { color:var(--muted);font-size:.85rem;line-height:1.5;margin:12px 0; }
+.stock-review-filters { padding:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:end; }
+.stock-review-filters label { flex:1;min-width:140px; }
+.stock-review-pagination { display:flex;justify-content:space-between;align-items:center;gap:10px;margin:16px 0; }
+.stock-entry-review table { min-width:850px; }
+.stock-review-editor { margin-top:24px;padding-top:16px;border-top:2px solid var(--outside-cream2); }
+@media(max-width:480px) { .employee-entry { padding:12px; }.employee-entry nav { gap:5px; }.employee-entry nav a { padding:14px 5px;font-size:.8rem; }.stock-counter { gap:3px; }.stock-counter input { width:64px; }.stock-counter button { width:36px; } }

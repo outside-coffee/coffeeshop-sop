@@ -112,6 +112,7 @@ export function AppRoutes() {
       <Route path="/employes/connexion" element={user ? <Navigate to="/employes/importation" replace /> : <LoginPage employee />} />
       <Route path="/employes/saisie/connexion" element={user ? <Navigate to="/employes/achats" replace /> : <LoginPage employee saisie />} />
       <Route path="/employes/achats" element={<EmployeeStockEntry mode="achats" />} />
+      <Route path="/employes/saisies" element={<EmployeeStockEntry mode="controle" />} />
       <Route path="/employes/inventaire" element={<EmployeeStockEntry mode="inventaire" />} />
       <Route path="/employes/saisie" element={<Navigate to="/employes/achats" replace />} />
       <Route path="/employes/importation" element={<EmployeeImport />} />
