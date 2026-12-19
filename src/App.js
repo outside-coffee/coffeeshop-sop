@@ -9,6 +9,7 @@ import Dashboard from './pages/Dashboard'
 import ChecklistPage from './pages/Checklist'
 import ShiftReport from './pages/ShiftReport'
 import Stock from './pages/Stock'
+import EmployeeStockEntry from './pages/EmployeeStockEntry'
 import Recipes from './pages/Recipes'
 import Standards from './pages/Standards'
 import Team from './pages/Team'
@@ -64,6 +65,8 @@ function ProtectedLayout() {
           <Route path="/fermeture" element={<ChecklistPage type="closing" />} />
           <Route path="/rapport" element={<ShiftReport />} />
           <Route path="/stock" element={<Stock />} />
+          <Route path="/achats" element={<RequireRole minRole="manager"><Stock mode="achats" /></RequireRole>} />
+          <Route path="/inventaire" element={<RequireRole minRole="manager"><Stock mode="inventaire" /></RequireRole>} />
           <Route path="/recettes" element={<Recipes />} />
           <Route path="/standards" element={<Standards />} />
           <Route path="/equipe" element={<RequireRole minRole="admin"><Team /></RequireRole>} />
@@ -107,6 +110,10 @@ export function AppRoutes() {
       <Route path="/caisse/connexion" element={user ? <Navigate to="/caisse" replace /> : <LoginPage caisse />} />
       <Route path="/caisse-test" element={<Navigate to="/caisse" replace />} />
       <Route path="/employes/connexion" element={user ? <Navigate to="/employes/importation" replace /> : <LoginPage employee />} />
+      <Route path="/employes/saisie/connexion" element={user ? <Navigate to="/employes/achats" replace /> : <LoginPage employee saisie />} />
+      <Route path="/employes/achats" element={<EmployeeStockEntry mode="achats" />} />
+      <Route path="/employes/inventaire" element={<EmployeeStockEntry mode="inventaire" />} />
+      <Route path="/employes/saisie" element={<Navigate to="/employes/achats" replace />} />
       <Route path="/employes/importation" element={<EmployeeImport />} />
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
       <Route path="/*" element={<ProtectedLayout />} />
