@@ -32,20 +32,30 @@ export function useStockCatalog() {
   return {...catalog,retry:()=>setAttempt(value=>value+1)}
 }
 
+const formatKey = format => `${stockKey(format.label).replace(/\s/g,'')}|${Number(format.size)}`
+
+// Collapse equivalent catalogue rows without deleting historical format IDs.
+export function uniqueStockFormats(formats) {
+  const unique=new Map()
+  for(const format of formats) {
+    const key=formatKey(format), previous=unique.get(key)
+    if(!previous) unique.set(key,{...format})
+    else if(format.count!=null) previous.count=Number(previous.count || 0)+Number(format.count)
+  }
+  return [...unique.values()]
+}
+
 export function formatsFor(item,catalogFormats,snapshot) {
   const current = catalogFormats.filter(format=>format.actif && Number(format.poids)>0 && stockKey(format.matiere)===stockKey(item.matiere_ref || item.name))
     .map(format=>({id:format.id,label:format.label,size:Number(format.poids),price:format.prix == null ? null : Number(format.prix)}))
   const previous = snapshot?.formats || []
-  return [...current.filter(format=>!previous.some(old=>old.id===format.id)),...previous.map(format=>{
-    const live=current.find(candidate=>candidate.id===format.id)
-    return {...format,price:live?.price ?? null}
-  })]
+  return uniqueStockFormats([...previous.map(format=>({...format,price:current.find(live=>live.id===format.id)?.price ?? null})),...current.filter(format=>!previous.some(old=>old.id===format.id))])
 }
 
 export function quantityDraft(entry) {
   if (!entry) return {counts:{},loose:''}
   if (!entry.formats) return {counts:{},loose:String(entry.quantity ?? '')}
-  return {counts:Object.fromEntries(entry.formats.formats.map(format=>[format.id,String(format.count)])),loose:entry.formats.loose ? String(entry.formats.loose) : ''}
+  return {counts:Object.fromEntries(uniqueStockFormats(entry.formats.formats).map(format=>[format.id,String(format.count)])),loose:entry.formats.loose ? String(entry.formats.loose) : ''}
 }
 
 export function quantityPayload(draft,formats) {
@@ -58,7 +68,7 @@ export function quantityPayload(draft,formats) {
 
 export function stockFormatSummary(row) {
   if (!row.formats) return `${displayQuantity(row.quantity)} ${row.unit} · formats non renseignés`
-  const parts=row.formats.formats.filter(format=>Number(format.count)>0).map(format=>`${displayQuantity(format.count)} × ${format.label}`)
+  const parts=uniqueStockFormats(row.formats.formats).filter(format=>Number(format.count)>0).map(format=>`${displayQuantity(format.count)} × ${format.label}`)
   if (Number(row.formats.loose)>0) parts.push(`${displayQuantity(row.formats.loose)} ${row.unit} en complément`)
   return parts.length ? parts.join(' + ') : `0 ${row.unit}`
 }

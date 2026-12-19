@@ -20,3 +20,15 @@ test('les saisies historiques restent en unité de base sans inventer des format
   expect(quantityDraft()).toEqual({counts:{},loose:''})
   expect(quantityDraft({quantity:0,formats:null})).toEqual({counts:{},loose:'0'})
 })
+
+test('deux formats identiques du catalogue n’affichent qu’un compteur',()=>{
+  const duplicate={...formats[0],id:99,label:' Bouteille '}
+  const available=formatsFor(item,[...formats,duplicate])
+  expect(available.filter(f=>f.size===1)).toHaveLength(1)
+})
+test('fusionner les compteurs historiques identiques conserve la quantité totale',()=>{
+  const snapshot={formats:[{id:1,label:'Bouteille',size:1,count:2},{id:99,label:' Bouteille ',size:1,count:3}],loose:.5}
+  const available=formatsFor(item,[...formats,{...formats[0],id:99}],snapshot)
+  expect(available.filter(f=>f.size===1)).toHaveLength(1)
+  expect(quantityPayload(quantityDraft({formats:snapshot}),available).total).toBe(5.5)
+})
