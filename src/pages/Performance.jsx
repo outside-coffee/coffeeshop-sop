@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { Spinner } from '../components/UI'
-import { format, startOfMonth, endOfMonth, subMonths, subWeeks, startOfWeek, endOfWeek, getISOWeek, getISOWeekYear } from 'date-fns'
+import { format, startOfMonth, endOfMonth, subMonths, subYears, subWeeks, startOfWeek, endOfWeek, getISOWeek, getISOWeekYear } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { Download, ChevronDown, ChevronUp } from 'lucide-react'
 import { buildProductAliasMap, canonicalProductName, normalizeProductKey } from '../lib/productAliases'
@@ -143,12 +143,19 @@ export default function Performance() {
   const [view, setView]           = useState('jour')     // 'jour' | 'heure' | 'produit' | 'famille'
   const [sortBy, setSortBy]       = useState('ca')
   const [data, setData]           = useState(null)
-  const [prev, setPrev]           = useState(null) // totaux mois précédent
+  const requestLock = useRef(false)
+  const [error,setError] = useState('')
+  const [prev, setPrev]           = useState(null) // totaux de la même période N−1
   const [activeFamille, setActiveFamille] = useState('all')
   const [expandedFamille, setExpandedFamille] = useState(null)
 
   async function charger() {
+    if(requestLock.current) return
+    if(!dateFrom || !dateTo || dateFrom>dateTo) {setError('Choisissez une période valide.');return}
+    requestLock.current=true
+    setError('')
     setLoading(true)
+    try {
     setData(null)
     setPrev(null)
     setActiveFamille('all')
@@ -156,12 +163,13 @@ export default function Performance() {
     // 1. Ventes — toutes tables sauf conso perso
     let lines = [], page = 0
     while (true) {
-      const { data: batch } = await supabase
+      const { data: batch, error: loadError } = await supabase
         .from('transaction_line')
         .select('produit, qte, total_ttc, prix_unitaire, id_ticket_compact, numtable, date_vente, heure')
         .gte('date_vente', dateFrom)
         .lte('date_vente', dateTo)
         .range(page * 1000, (page + 1) * 1000 - 1)
+      if (loadError) throw loadError
       if (!batch || batch.length === 0) break
       lines = lines.concat(batch)
       if (batch.length < 1000) break
@@ -169,10 +177,11 @@ export default function Performance() {
     }
 
     // 2. Table produits
-    const [{ data: produits }, { data: aliases }] = await Promise.all([
+    const [{ data: produits,error: productsError }, { data: aliases,error: aliasesError }] = await Promise.all([
       supabase.from('produits').select('nom_produit, famille, prix'),
       supabase.from('produit_aliases').select('alias, nom_produit, actif').eq('actif', true),
     ])
+    if(productsError || aliasesError) throw productsError || aliasesError
     const aliasMap = buildProductAliasMap(aliases)
     const prodsMap = {}
     for (const p of (produits || [])) prodsMap[normalizeProductKey(p.nom_produit)] = p
@@ -214,12 +223,6 @@ export default function Performance() {
         }
       })
       .filter(Boolean)
-
-    if (!enriched.length) {
-      setLoading(false)
-      setData({ jours: [], heures: [], produits: [], familles: [], famillesDisp: [], total: null })
-      return
-    }
 
     // ── AGRÉGATION PAR TICKET ─────────────────────────────────────────
     const ticketMap = {}
@@ -340,33 +343,42 @@ export default function Performance() {
       }
     })
 
-    // ── PÉRIODE PRÉCÉDENTE — même dates du mois précédent ───────────────
+    // ── N−1 — mêmes dates calendaires de l’année précédente ───────────────
     const fromDate    = new Date(dateFrom + 'T00:00:00')
     const toDate      = new Date(dateTo   + 'T00:00:00')
-    const prevFrom    = subMonths(fromDate, 1)
-    const prevTo      = subMonths(toDate,   1)
+    const prevFrom    = subYears(fromDate, 1)
+    const prevTo      = subYears(toDate,   1)
     const prevFromStr = format(prevFrom, 'yyyy-MM-dd')
     const prevToStr   = format(prevTo,   'yyyy-MM-dd')
-    const nbDays      = Math.round((toDate - fromDate) / 86400000) + 1
+
 
     let prevLines = [], p2 = 0
     while (true) {
-      const { data: batch } = await supabase
+      const { data: batch, error: loadError } = await supabase
         .from('transaction_line')
         .select('produit, qte, total_ttc, prix_unitaire, id_ticket_compact, numtable, date_vente, heure')
         .gte('date_vente', prevFromStr).lte('date_vente', prevToStr)
         .range(p2 * 1000, (p2 + 1) * 1000 - 1)
+      if (loadError) throw loadError
       if (!batch || batch.length === 0) break
       prevLines = prevLines.concat(batch)
       if (batch.length < 1000) break
       p2++
     }
     const prevTotals = computeTotals(prevLines, prodsMap, aliasMap, consoPersoOnly)
-    prevTotals.caJour = nbDays > 0 ? parseFloat((prevTotals.ca / nbDays).toFixed(2)) : 0
-    prevTotals.label  = `${format(prevFrom, 'd MMM', { locale: fr })} → ${format(prevTo, 'd MMM', { locale: fr })}`
+    const previousDays = new Set(prevLines.filter(line => {
+      const personal = line.numtable === 32 || (line.numtable === 22 && line.date_vente < '2026-03-19')
+      return consoPersoOnly ? personal : !personal
+    }).map(line=>line.date_vente)).size
+    prevTotals.nbJours = previousDays
+    prevTotals.caJour = previousDays > 0 ? parseFloat((prevTotals.ca / previousDays).toFixed(2)) : 0
+    prevTotals.available = previousDays > 0
+    prevTotals.label  = `${format(prevFrom, 'd MMM yyyy', { locale: fr })} → ${format(prevTo, 'd MMM yyyy', { locale: fr })}`
     setPrev(prevTotals)
 
-    setLoading(false)
+    } catch (_) {
+      setData(null);setPrev(null);setError('Impossible de charger la comparaison. Réessayez.')
+    } finally {requestLock.current=false;setLoading(false)}
   }
 
   function sorted(list, key = sortBy) {
@@ -445,12 +457,13 @@ export default function Performance() {
           </button>
         </div>
 
+        {error && <p role="alert">{error}</p>}
         {data && (
           <>
             {/* KPIs avec évolution */}
             {prev && (
               <div style={{ fontSize: '0.65rem', color: 'var(--muted)', fontWeight: 600, marginBottom: '6px' }}>
-                vs {prev.label}
+                Évolution vs N−1 · {prev.label}<br/>{prev.available ? `${prev.nbJours} jour(s) avec ventes en N−1` : 'Données N−1 indisponibles pour cette période'}
               </div>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: '8px', marginBottom: '1rem' }}>
@@ -460,7 +473,7 @@ export default function Performance() {
                 { label: 'Panier moyen',   value: fmtDT(data.total.pm),              prv: prev?.pm },
                 { label: 'Indice vente',   value: fmtD(data.total.iv) + ' art./ticket', prv: prev?.iv },
                 { label: 'Prix moy. art.', value: fmtDT(data.total.prix),            prv: prev?.prix },
-                { label: 'Tickets / jour', value: fmtD(data.total.nb / (data.total.nbJours || 1), 1), prv: prev?.nb != null && data.total.nbJours > 0 ? prev.nb / data.total.nbJours : null },
+                { label: 'Tickets / jour', value: fmtD(data.total.nb / (data.total.nbJours || 1), 1), prv: prev?.nbJours > 0 ? prev.nb / prev.nbJours : null },
               ].map(k => {
                 const diff  = k.prv > 0 ? ((k.val || parseFloat(k.value)) - k.prv) / k.prv * 100 : null
                 const rawCur = k.label === 'CA total' ? data.total.ca
@@ -469,16 +482,18 @@ export default function Performance() {
                   : k.label === 'Indice vente' ? data.total.iv
                   : k.label === 'Prix moy. art.' ? data.total.prix
                   : data.total.nbJours > 0 ? data.total.nb / data.total.nbJours : 0
-                const d     = k.prv != null && k.prv > 0 ? ((rawCur - k.prv) / k.prv * 100) : null
+                const d     = prev?.available && k.prv != null && k.prv > 0 ? ((rawCur - k.prv) / k.prv * 100) : null
                 const isUp  = d > 0
                 const color = d == null ? 'var(--muted)' : isUp ? '#1A5C4A' : '#B03A1A'
                 return (
                   <div key={k.label} className="card" style={{ padding: '0.75rem' }}>
                     <div style={{ fontSize: '0.6rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--muted)', marginBottom: '3px' }}>{k.label}</div>
                     <div style={{ fontFamily: 'var(--font-display)', fontSize: '0.95rem', color: 'var(--outside-dark)' }}>{k.value}</div>
+                    {d == null && <div style={{fontSize:'0.72rem',color:'var(--muted)'}}>Évolution N−1 indisponible</div>}
+                    {prev?.available && <div style={{fontSize:'0.72rem',color:'var(--muted)'}}>N−1 · {fmtD(k.prv)}</div>}
                     {d != null && (
                       <div style={{ fontSize: '0.72rem', fontWeight: 800, color, marginTop: '3px' }}>
-                        {isUp ? '▲' : '▼'} {Math.abs(d).toFixed(1)}%
+                        {d===0 ? '=' : isUp ? '▲' : '▼'} {Math.abs(d).toFixed(1)}% vs N−1
                       </div>
                     )}
                   </div>
